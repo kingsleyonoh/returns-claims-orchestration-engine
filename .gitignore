@@ -6,8 +6,29 @@ out/
 
 # Node / Playwright
 node_modules/
+.pnpm-store/
+.yarn/cache/
 playwright-report/
 test-results/
+coverage/
+*.tsbuildinfo
+
+# Klevar YOLO Runtime generated artifacts
+tools/klevar-yolo-runtime/node_modules/
+tools/klevar-yolo-runtime/dist/
+.yolo/worktrees/
+.yolo/pi-sessions/
+.yolo/subagent-prompts/
+.yolo/subagent-runs/
+.yolo/events/
+.yolo/runtime-state.json
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 
 # Local env / storage
 .env
