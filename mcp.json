@@ -1,0 +1,14 @@
+{
+  "name": "returns-claims-orchestration-engine",
+  "description": "MCP tool catalog for the Returns & Claims Orchestration Engine API.",
+  "tools": [
+    { "name": "registerTenant", "method": "POST", "path": "/api/tenants/register" },
+    { "name": "getTenant", "method": "GET", "path": "/api/tenants/me" },
+    { "name": "listShipments", "method": "GET", "path": "/api/shipments" },
+    { "name": "createShipment", "method": "POST", "path": "/api/shipments" },
+    { "name": "listClaims", "method": "GET", "path": "/api/claims" },
+    { "name": "createClaim", "method": "POST", "path": "/api/claims" },
+    { "name": "listIntegrations", "method": "GET", "path": "/api/integrations" },
+    { "name": "health", "method": "GET", "path": "/api/health" }
+  ]
+}

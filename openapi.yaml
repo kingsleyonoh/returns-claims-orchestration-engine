@@ -1,0 +1,28 @@
+openapi: 3.1.0
+info:
+  title: Returns & Claims Orchestration Engine API
+  version: 0.1.0
+paths:
+  /api/tenants/register:
+    post: { summary: Register tenant, responses: { '200': { description: OK } } }
+  /api/tenants/me:
+    get: { summary: Current tenant, responses: { '200': { description: OK } } }
+  /api/api-keys/rotate:
+    post: { summary: Rotate API key, responses: { '200': { description: OK } } }
+  /api/users:
+    get: { summary: List users, responses: { '200': { description: OK } } }
+    post: { summary: Create user, responses: { '200': { description: OK } } }
+  /api/shipments:
+    get: { summary: List shipments, responses: { '200': { description: OK } } }
+    post: { summary: Create shipment, responses: { '200': { description: OK } } }
+  /api/claims:
+    get: { summary: List claims, responses: { '200': { description: OK } } }
+    post: { summary: Create claim, responses: { '200': { description: OK } } }
+  /api/integrations:
+    get: { summary: List integration settings, responses: { '200': { description: OK } } }
+  /api/health:
+    get: { summary: Health, responses: { '200': { description: OK } } }
+  /api/ready:
+    get: { summary: Readiness, responses: { '200': { description: OK } } }
+  /api/metrics:
+    get: { summary: Prometheus metrics, responses: { '200': { description: OK } } }

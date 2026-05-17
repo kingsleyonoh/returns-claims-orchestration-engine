@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "project": "returns-claims-orchestration-engine",
+  "displayName": "Returns & Claims Orchestration Engine",
+  "mode": "A",
+  "status": "initialized",
+  "prd": "docs/returns-claims-orchestration-engine_prd.md",
+  "progress": "docs/progress.md",
+  "templateSynced": "2026-05-17",
+  "piYoloRuntime": {
+    "preserved": true,
+    "config": ".yolo/runtime.config.json",
+    "runtimePath": "tools/klevar-yolo-runtime",
+    "docs": "docs/klevar-yolo-runtime.md"
+  },
+  "commands": {
+    "test": "./gradlew test",
+    "lint": "./gradlew check",
+    "build": "./gradlew build",
+    "e2e": "npx playwright test"
+  }
+}

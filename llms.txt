@@ -1,0 +1,27 @@
+# Returns & Claims Orchestration Engine
+
+A Java/Spring Boot operations system that turns delivery exceptions into tenant-owned returns and claims cases.
+
+## Architecture
+
+- Java 21, Spring Boot 3.4, Gradle
+- PostgreSQL 16 with Flyway
+- Redis 7 Streams for optional Delivery Gateway ingestion
+- Thymeleaf + HTMX + Tailwind + Alpine.js operations UI
+- JUnit 5, AssertJ, Testcontainers, WireMock, Playwright
+
+## API Surface
+
+Primary groups: tenants/auth, shipments/events, claims/timeline, evidence, resolution actions, carrier exports, integrations, health/readiness/metrics.
+
+## Integrations
+
+Optional runtime edges: Delivery Gateway, Notification Hub, Workflow Automation Engine, Dispute Resolution Workbench. All are disabled by default and local/manual workflows must pass with integrations off.
+
+## Commands
+
+- Install/build: `./gradlew build`
+- Dev server: `./gradlew bootRun`
+- Test: `./gradlew test`
+- Check: `./gradlew check`
+- E2E: `npx playwright test`

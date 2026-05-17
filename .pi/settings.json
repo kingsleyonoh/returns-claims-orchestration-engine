@@ -1,0 +1,4 @@
+{
+  "extensions": [".pi/extensions/klevar-yolo-dashboard"],
+  "enableSkillCommands": true
+}
