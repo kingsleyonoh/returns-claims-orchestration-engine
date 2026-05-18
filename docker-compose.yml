@@ -1,0 +1,74 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: returns-claims-orchestration-engine:local
+    restart: unless-stopped
+    env_file:
+      - path: .env.local
+        required: false
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      PORT: ${PORT:-8080}
+      DATABASE_URL: jdbc:postgresql://postgres:5432/returns_claims
+      REDIS_URL: redis://redis:6379
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/returns_claims
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-returns_claims}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-placeholder}
+      SPRING_DATA_REDIS_URL: redis://redis:6379
+      SESSION_SECRET: ${SESSION_SECRET:-placeholder}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:-placeholder}
+      SELF_REGISTRATION_ENABLED: ${SELF_REGISTRATION_ENABLED:-true}
+      DEFAULT_TENANT_TIMEZONE: ${DEFAULT_TENANT_TIMEZONE:-UTC}
+      DEFAULT_TENANT_CURRENCY: ${DEFAULT_TENANT_CURRENCY:-USD}
+      LOCAL_STORAGE_PATH: ${LOCAL_STORAGE_PATH:-/app/var/storage}
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    volumes:
+      - app_storage:/app/var/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: returns_claims
+      POSTGRES_USER: returns_claims
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-placeholder}
+    ports:
+      - "${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U returns_claims -d returns_claims"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-16379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  app_storage:
+  postgres_data:
+  redis_data:

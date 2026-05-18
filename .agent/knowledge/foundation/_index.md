@@ -7,6 +7,7 @@
 | File | Summary |
 |------|---------|
 | `core-application-bootstrap.md` | Spring Boot base package, graceful shutdown policy, and injectable UTC clock contract. |
+| `local-docker-compose.md` | Local Docker Compose stack for Spring Boot, PostgreSQL 16, Redis 7, health checks, and configurable host ports. |
 | `EXAMPLE.md` | Template showing the expected shape — delete once a real foundation primitive exists. |
 
 ## What belongs here

@@ -4,7 +4,7 @@ COPY gradlew gradlew
 COPY gradle gradle
 COPY build.gradle.kts settings.gradle.kts ./
 COPY src src
-RUN ./gradlew clean bootJar --no-daemon
+RUN sed -i 's/\r$//' gradlew && sh ./gradlew clean bootJar --no-daemon
 
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
