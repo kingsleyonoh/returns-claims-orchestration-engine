@@ -3,6 +3,7 @@ package com.klevar.claims.common.storage;
 import java.nio.file.Path;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import com.klevar.claims.common.config.ClaimsRuntimeProperties;
@@ -12,6 +13,7 @@ public class StoragePathResolver {
 
     private final Path storageRoot;
 
+    @Autowired
     public StoragePathResolver(ClaimsRuntimeProperties properties) {
         this(Path.of(properties.storage().localPath()));
     }
