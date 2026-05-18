@@ -6,6 +6,7 @@
 
 | File | Summary |
 |------|---------|
+| `core-application-bootstrap.md` | Spring Boot base package, graceful shutdown policy, and injectable UTC clock contract. |
 | `EXAMPLE.md` | Template showing the expected shape — delete once a real foundation primitive exists. |
 
 ## What belongs here

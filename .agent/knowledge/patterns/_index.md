@@ -6,6 +6,7 @@
 
 | File | Summary |
 |------|---------|
+| `001-injectable-clock.md` | Inject `java.time.Clock` for deterministic deadline, audit, and time-window behavior. |
 | `EXAMPLE.md` | Template showing the expected shape — delete once a real pattern exists. |
 
 ## How to add a new pattern
