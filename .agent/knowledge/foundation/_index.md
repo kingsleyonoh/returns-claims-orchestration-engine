@@ -6,6 +6,8 @@
 
 | File | Summary |
 |------|---------|
+| `api-error-handling.md` | Shared Spring MVC JSON error envelope and controller validation exception handling. |
+| `common-foundation-primitives.md` | Tenant context, idempotency keys, audit events/writer seam, database locks, and tenant-scoped storage paths. |
 | `core-application-bootstrap.md` | Spring Boot base package, graceful shutdown policy, and injectable UTC clock contract. |
 | `core-environment-configuration.md` | Spring Boot and typed, validated `claims.*` runtime configuration for database, Redis, sessions, storage, optional integrations, and observability. |
 | `local-docker-compose.md` | Local Docker Compose stack for Spring Boot, PostgreSQL 16, Redis 7, health checks, and configurable host ports. |
