@@ -16,6 +16,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/returns_claims
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-returns_claims}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-placeholder}
+      SPRING_FLYWAY_ENABLED: ${SPRING_FLYWAY_ENABLED:-true}
+      SPRING_FLYWAY_LOCATIONS: classpath:db/migration
       SPRING_DATA_REDIS_URL: redis://redis:6379
       SESSION_SECRET: ${SESSION_SECRET:-placeholder}
       API_KEY_PEPPER: ${API_KEY_PEPPER:-placeholder}

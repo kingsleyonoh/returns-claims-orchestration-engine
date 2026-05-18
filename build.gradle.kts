@@ -1,7 +1,14 @@
+buildscript {
+    dependencies {
+        classpath("org.flywaydb:flyway-database-postgresql:10.20.1")
+    }
+}
+
 plugins {
     java
     id("org.springframework.boot") version "3.4.0"
     id("io.spring.dependency-management") version "1.1.6"
+    id("org.flywaydb.flyway") version "10.20.1"
 }
 
 group = "com.klevar"
@@ -27,9 +34,40 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation("org.assertj:assertj-core")
+    testImplementation(platform("org.testcontainers:testcontainers-bom:1.20.4"))
+    testImplementation("org.testcontainers:junit-jupiter")
+    testImplementation("org.testcontainers:postgresql")
+    testImplementation("org.wiremock:wiremock-standalone:3.9.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+flyway {
+    url = System.getenv("DATABASE_URL") ?: "jdbc:postgresql://localhost:15432/returns_claims"
+    user = System.getenv("POSTGRES_USER") ?: "returns_claims"
+    password = System.getenv("POSTGRES_PASSWORD") ?: "placeholder"
+    locations = arrayOf("classpath:db/migration", "filesystem:src/main/resources/db/migration")
 }
 
 tasks.withType<Test> {
     useJUnitPlatform()
+}
+
+tasks.register<Test>("unitTest") {
+    description = "Runs JUnit tests whose class names end with UnitTest."
+    group = "verification"
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching("*UnitTest")
+    }
+}
+
+tasks.register<Test>("integrationTest") {
+    description = "Runs JUnit tests whose class names end with IntegrationTest."
+    group = "verification"
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching("*IntegrationTest")
+    }
 }

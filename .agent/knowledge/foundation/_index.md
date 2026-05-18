@@ -9,6 +9,7 @@
 | `core-application-bootstrap.md` | Spring Boot base package, graceful shutdown policy, and injectable UTC clock contract. |
 | `core-environment-configuration.md` | Spring Boot and typed, validated `claims.*` runtime configuration for database, Redis, sessions, storage, optional integrations, and observability. |
 | `local-docker-compose.md` | Local Docker Compose stack for Spring Boot, PostgreSQL 16, Redis 7, health checks, and configurable host ports. |
+| `test-infrastructure.md` | JUnit 5/AssertJ, Testcontainers, WireMock, Playwright, and two-tenant fixture testing contracts. |
 | `EXAMPLE.md` | Template showing the expected shape — delete once a real foundation primitive exists. |
 
 ## What belongs here
