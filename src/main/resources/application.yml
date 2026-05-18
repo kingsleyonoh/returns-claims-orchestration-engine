@@ -1,9 +1,78 @@
 spring:
   application:
     name: returns-claims-orchestration-engine
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:15432/returns_claims}
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:16379}
   lifecycle:
     timeout-per-shutdown-phase: 30s
 
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        http-only: true
+        same-site: lax
+
+claims:
+  environment: ${APP_ENV:local}
+  self-registration-enabled: ${SELF_REGISTRATION_ENABLED:false}
+  security:
+    session-secret: ${SESSION_SECRET:}
+    api-key-pepper: ${API_KEY_PEPPER:}
+    admin-bootstrap:
+      email: ${ADMIN_BOOTSTRAP_EMAIL:}
+      password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+  tenant-defaults:
+    timezone: ${DEFAULT_TENANT_TIMEZONE:UTC}
+    currency: ${DEFAULT_TENANT_CURRENCY:USD}
+  storage:
+    local-path: ${LOCAL_STORAGE_PATH:./var/storage}
+  integrations:
+    delivery-gateway:
+      enabled: ${DELIVERY_GATEWAY_ENABLED:false}
+      redis-url: ${DELIVERY_GATEWAY_REDIS_URL:${REDIS_URL:redis://localhost:16379}}
+      stream: ${DELIVERY_GATEWAY_STREAM:tracking:events}
+      consumer-group: ${DELIVERY_GATEWAY_CONSUMER_GROUP:returns-claims-engine}
+      api-url: ${DELIVERY_GATEWAY_API_URL:http://localhost:8081}
+      api-key: ${DELIVERY_GATEWAY_API_KEY:}
+    notification-hub:
+      enabled: ${NOTIFICATION_HUB_ENABLED:false}
+      url: ${NOTIFICATION_HUB_URL:http://localhost:8090}
+      api-key: ${NOTIFICATION_HUB_API_KEY:}
+    workflow-engine:
+      enabled: ${WORKFLOW_ENGINE_ENABLED:false}
+      url: ${WORKFLOW_ENGINE_URL:http://localhost:8091}
+      api-key: ${WORKFLOW_ENGINE_API_KEY:}
+      deadline-escalation-id: ${WORKFLOW_DEADLINE_ESCALATION_ID:}
+      resolution-action-id: ${WORKFLOW_RESOLUTION_ACTION_ID:}
+    dispute-workbench:
+      enabled: ${DISPUTE_WORKBENCH_ENABLED:false}
+      url: ${DISPUTE_WORKBENCH_URL:http://localhost:8092}
+      api-key: ${DISPUTE_WORKBENCH_API_KEY:}
+  observability:
+    metrics-enabled: ${METRICS_ENABLED:true}
+    otlp-endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}
+    log-level: ${LOG_LEVEL:INFO}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  level:
+    root: ${LOG_LEVEL:INFO}
