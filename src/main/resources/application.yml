@@ -21,6 +21,8 @@ server:
 
 claims:
   environment: ${APP_ENV:local}
+  database-url: ${DATABASE_URL:jdbc:postgresql://localhost:15432/returns_claims}
+  redis-url: ${REDIS_URL:redis://localhost:16379}
   self-registration-enabled: ${SELF_REGISTRATION_ENABLED:false}
   security:
     session-secret: ${SESSION_SECRET:}

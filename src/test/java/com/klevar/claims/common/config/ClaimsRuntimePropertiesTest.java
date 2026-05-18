@@ -24,6 +24,8 @@ class ClaimsRuntimePropertiesTest {
             .withUserConfiguration(PropertiesBindingConfig.class)
             .withPropertyValues(
                     "claims.environment=local",
+                    "claims.database-url=jdbc:postgresql://localhost:15432/returns_claims",
+                    "claims.redis-url=redis://localhost:16379",
                     "claims.self-registration-enabled=true",
                     "claims.security.session-secret=placeholder-session-secret",
                     "claims.security.api-key-pepper=placeholder-api-key-pepper",
@@ -61,6 +63,8 @@ class ClaimsRuntimePropertiesTest {
             ClaimsRuntimeProperties properties = context.getBean(ClaimsRuntimeProperties.class);
 
             assertThat(properties.environment()).isEqualTo("local");
+            assertThat(properties.databaseUrl()).isEqualTo("jdbc:postgresql://localhost:15432/returns_claims");
+            assertThat(properties.redisUrl()).isEqualTo("redis://localhost:16379");
             assertThat(properties.selfRegistrationEnabled()).isTrue();
             assertThat(properties.security().sessionSecret()).isEqualTo("placeholder-session-secret");
             assertThat(properties.security().apiKeyPepper()).isEqualTo("placeholder-api-key-pepper");
@@ -96,6 +100,10 @@ class ClaimsRuntimePropertiesTest {
         assertThat(properties.getProperty("spring.datasource.url"))
                 .isEqualTo("${DATABASE_URL:jdbc:postgresql://localhost:15432/returns_claims}");
         assertThat(properties.getProperty("spring.data.redis.url"))
+                .isEqualTo("${REDIS_URL:redis://localhost:16379}");
+        assertThat(properties.getProperty("claims.database-url"))
+                .isEqualTo("${DATABASE_URL:jdbc:postgresql://localhost:15432/returns_claims}");
+        assertThat(properties.getProperty("claims.redis-url"))
                 .isEqualTo("${REDIS_URL:redis://localhost:16379}");
         assertThat(properties.getProperty("claims.self-registration-enabled"))
                 .isEqualTo("${SELF_REGISTRATION_ENABLED:false}");
