@@ -71,3 +71,10 @@ tasks.register<Test>("integrationTest") {
         includeTestsMatching("*IntegrationTest")
     }
 }
+
+tasks.register<JavaExec>("seedDemoTenant") {
+    description = "Seeds the local database with the PRD demo tenant, admin user, carriers, shipments, and claims."
+    group = "application"
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("com.klevar.claims.demo.DemoSeedCommand")
+}
