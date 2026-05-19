@@ -7,8 +7,9 @@
 
 ## Interaction standards
 - Server-rendered Thymeleaf forms remain usable without JavaScript.
+- Claims Queue triage rows remain links without JavaScript; Alpine enhances them with / to focus filters, arrow keys to move rows, Enter to open, and s to save the current filter to localStorage.
 - Required fields use native controls and server-side validation errors.
-- Responsive layouts collapse to one column on mobile and use two columns on wider screens.
+- Responsive layouts collapse to one column on mobile and use horizontal overflow for dense tables.
 
 ## Accessibility checklist
 - Pages include semantic headings and a global skip link from the base layout.

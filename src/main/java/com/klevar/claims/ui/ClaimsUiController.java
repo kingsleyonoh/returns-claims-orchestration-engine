@@ -12,6 +12,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
@@ -33,6 +34,10 @@ public class ClaimsUiController {
     private static final List<String> CASE_TYPES = List.of("failed_attempt", "return_request", "delivery_exception",
             "incorrect_address", "customer_refund", "carrier_reimbursement", "lost_parcel", "damage_claim");
     private static final List<String> PRIORITIES = List.of("low", "medium", "high", "urgent");
+    private static final List<String> STATUSES = List.of("intake", "waiting_evidence", "in_review", "submitted",
+            "approved", "rejected", "resolved", "closed");
+    private static final List<String> DEADLINES = List.of("overdue", "due_24h", "due_7d", "carrier", "customer",
+            "no_deadline");
 
     private final SessionTenantContextResolver resolver;
     private final ShipmentQueryService shipmentQueryService;
@@ -50,6 +55,26 @@ public class ClaimsUiController {
         this.claimCreateService = claimCreateService;
         this.claimQueryService = claimQueryService;
         this.tenantUserService = tenantUserService;
+    }
+
+    @GetMapping
+    public String claimsQueue(@RequestParam(required = false) String status,
+            @RequestParam(required = false) String ownerUserId,
+            @RequestParam(required = false) String priority,
+            @RequestParam(required = false) String carrier,
+            @RequestParam(required = false) String deadline,
+            @RequestParam(required = false) String caseType,
+            HttpServletRequest request, Model model) {
+        TenantContext tenantContext = resolver.resolve(request);
+        ClaimQueueForm filter = new ClaimQueueForm(status, ownerUserId, priority, carrier, deadline, caseType);
+        try {
+            model.addAttribute("claims", claimQueryService.queue(tenantContext, filter.toServiceFilter()));
+        } catch (IllegalArgumentException ex) {
+            model.addAttribute("claims", List.of());
+            model.addAttribute("error", ex.getMessage());
+        }
+        addQueueModel(tenantContext, model, filter);
+        return "claims/index";
     }
 
     @GetMapping("/new")
@@ -98,6 +123,18 @@ public class ClaimsUiController {
                 shipment.lastEventAt(), shipment.createdAt(), shipment.updatedAt());
     }
 
+    private void addQueueModel(TenantContext tenantContext, Model model, ClaimQueueForm filter) {
+        model.addAttribute("filter", filter);
+        model.addAttribute("carriers", CARRIERS);
+        model.addAttribute("caseTypes", CASE_TYPES);
+        model.addAttribute("priorities", PRIORITIES);
+        model.addAttribute("statuses", STATUSES);
+        model.addAttribute("deadlines", DEADLINES);
+        model.addAttribute("users", tenantUserService.list(tenantContext).stream()
+                .filter(TenantUserService.TenantUser::active)
+                .toList());
+    }
+
     private void addIntakeModel(HttpServletRequest request, Model model, ClaimIntakeForm form, String error) {
         TenantContext tenantContext = resolver.resolve(request);
         model.addAttribute("claimForm", form);
@@ -135,5 +172,21 @@ public class ClaimsUiController {
         UUID ownerUuid() {
             return ownerUserId == null || ownerUserId.isBlank() ? null : UUID.fromString(ownerUserId);
         }
+    }
+
+    public record ClaimQueueForm(String status, String ownerUserId, String priority, String carrier, String deadline,
+            String caseType) {
+        ClaimQueryService.ClaimQueueFilter toServiceFilter() {
+            return new ClaimQueryService.ClaimQueueFilter(emptyToNull(status), ownerUuid(), emptyToNull(priority),
+                    emptyToNull(carrier), emptyToNull(deadline), emptyToNull(caseType), null);
+        }
+
+        private UUID ownerUuid() {
+            return ownerUserId == null || ownerUserId.isBlank() ? null : UUID.fromString(ownerUserId);
+        }
+    }
+
+    private static String emptyToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 }
