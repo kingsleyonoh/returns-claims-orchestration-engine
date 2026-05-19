@@ -4,6 +4,7 @@ import java.util.UUID;
 
 public record TenantRegistrationResult(
         UUID tenantId,
+        UUID adminUserId,
         String slug,
         String displayName,
         String adminUserEmail,
@@ -12,6 +13,9 @@ public record TenantRegistrationResult(
     public TenantRegistrationResult {
         if (tenantId == null) {
             throw new IllegalArgumentException("tenantId is required");
+        }
+        if (adminUserId == null) {
+            throw new IllegalArgumentException("adminUserId is required");
         }
         requireText(slug, "slug is required");
         requireText(displayName, "displayName is required");

@@ -4,19 +4,46 @@
     <div class="rce-card space-y-4">
         <p class="text-sm font-semibold uppercase tracking-widest text-cyan-300">First-run setup</p>
         <h1 class="text-4xl font-bold text-white">Create your tenant</h1>
-        <p class="text-slate-300">
-            The registration workflow will create the tenant, first admin user, and display the API key once.
-        </p>
-        <div class="rounded-xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-100">
-            Form submission is implemented in the dedicated registration screen batch.
+        <p class="text-slate-300">Create the tenant, first admin user, timezone, and default currency.</p>
+        <div th:if="${error}" class="rounded-xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-100">
+            <strong th:text="${error}">Registration could not be completed</strong>
+            <ul class="mt-4 space-y-2" th:if="${validationErrors}">
+                <li th:each="err : ${validationErrors}" th:text="${err}">Validation error</li>
+            </ul>
         </div>
+        <form method="post" action="/register" th:object="${form}" class="space-y-4">
+            <label class="block text-sm text-slate-300">Tenant slug
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="slug" th:field="*{slug}" placeholder="atlas-rma">
+            </label>
+            <label class="block text-sm text-slate-300">Display name
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="displayName" th:field="*{displayName}">
+            </label>
+            <label class="block text-sm text-slate-300">Legal name
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="legalName" th:field="*{legalName}">
+            </label>
+            <label class="block text-sm text-slate-300">Admin email
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="adminEmail" th:field="*{adminEmail}">
+            </label>
+            <label class="block text-sm text-slate-300">Admin display name
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="adminDisplayName" th:field="*{adminDisplayName}">
+            </label>
+            <div class="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
+                <label class="block text-sm text-slate-300">Timezone
+                    <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="timezone" th:field="*{timezone}" placeholder="Europe/London">
+                </label>
+                <label class="block text-sm text-slate-300">Default currency
+                    <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="defaultCurrency" th:field="*{defaultCurrency}" placeholder="GBP">
+                </label>
+            </div>
+            <button class="rounded-xl bg-cyan-400/10 px-6 py-4 text-cyan-200" type="submit">Create tenant</button>
+        </form>
     </div>
     <aside class="rce-card">
-        <h2 class="text-lg font-semibold text-white">Wired UI foundation</h2>
+        <h2 class="text-lg font-semibold text-white">What happens next</h2>
         <ul class="mt-4 space-y-2 text-sm text-slate-300">
-            <li>HTMX is loaded for progressive server interactions.</li>
-            <li>Alpine.js is available for small local state.</li>
-            <li>Tailwind output is served through the Spring static pipeline.</li>
+            <li>The API key is shown once after registration.</li>
+            <li>DHL, DPD, GLS, and manual default carrier policies are seeded.</li>
+            <li>The admin session is opened for tenant settings.</li>
         </ul>
     </aside>
 </section>

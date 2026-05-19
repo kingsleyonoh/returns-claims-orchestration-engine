@@ -32,7 +32,9 @@ class CarrierAccountServiceIntegrationTest extends ApiIntegrationTestSupport {
 
         assertThat(carrierAccountService.list(contextA))
                 .extracting(CarrierAccountService.CarrierAccount::displayName)
-                .containsExactly("DHL Claims");
+                .contains("DHL default policy", "DPD default policy", "GLS default policy",
+                        "Manual carrier default policy", "DHL Claims")
+                .doesNotContain("DPD Other");
 
         CarrierAccountService.CarrierAccount updated = carrierAccountService.update(contextA, dhl.id(),
                 new CarrierAccountService.UpdateCarrierAccountCommand(
@@ -45,8 +47,11 @@ class CarrierAccountServiceIntegrationTest extends ApiIntegrationTestSupport {
         assertThat(updated.evidenceRequirements()).contains("invoice");
 
         carrierAccountService.delete(contextA, dhl.id());
-        assertThat(carrierAccountService.list(contextA)).isEmpty();
-        assertThat(carrierAccountService.list(contextB)).hasSize(1);
+        assertThat(carrierAccountService.list(contextA))
+                .extracting(CarrierAccountService.CarrierAccount::displayName)
+                .containsExactly("DHL default policy", "DPD default policy", "GLS default policy",
+                        "Manual carrier default policy");
+        assertThat(carrierAccountService.list(contextB)).hasSize(5);
     }
 
     @Test

@@ -7,11 +7,13 @@ import java.time.ZoneId;
 import java.util.Currency;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.klevar.claims.carrier.CarrierDefaultPolicySeeder;
 import com.klevar.claims.common.config.ClaimsRuntimeProperties;
 
 @Service
@@ -20,12 +22,23 @@ public class TenantRegistrationService {
     private final ClaimsRuntimeProperties properties;
     private final JdbcTemplate jdbcTemplate;
     private final ApiKeyService apiKeyService;
+    private final CarrierDefaultPolicySeeder defaultPolicySeeder;
     private final Clock clock;
 
     public TenantRegistrationService(
             ClaimsRuntimeProperties properties,
             JdbcTemplate jdbcTemplate,
             ApiKeyService apiKeyService,
+            Clock clock) {
+        this(properties, jdbcTemplate, apiKeyService, new CarrierDefaultPolicySeeder(jdbcTemplate, clock), clock);
+    }
+
+    @Autowired
+    public TenantRegistrationService(
+            ClaimsRuntimeProperties properties,
+            JdbcTemplate jdbcTemplate,
+            ApiKeyService apiKeyService,
+            CarrierDefaultPolicySeeder defaultPolicySeeder,
             Clock clock) {
         if (properties == null) {
             throw new IllegalArgumentException("properties is required");
@@ -36,12 +49,16 @@ public class TenantRegistrationService {
         if (apiKeyService == null) {
             throw new IllegalArgumentException("apiKeyService is required");
         }
+        if (defaultPolicySeeder == null) {
+            throw new IllegalArgumentException("defaultPolicySeeder is required");
+        }
         if (clock == null) {
             throw new IllegalArgumentException("clock is required");
         }
         this.properties = properties;
         this.jdbcTemplate = jdbcTemplate;
         this.apiKeyService = apiKeyService;
+        this.defaultPolicySeeder = defaultPolicySeeder;
         this.clock = clock;
     }
 
@@ -56,9 +73,11 @@ public class TenantRegistrationService {
 
         try {
             UUID tenantId = insertTenant(values, generatedApiKey.hash(), now);
-            insertAdminUser(tenantId, values, now);
+            UUID adminUserId = insertAdminUser(tenantId, values, now);
+            defaultPolicySeeder.seedDefaults(tenantId);
             return new TenantRegistrationResult(
                     tenantId,
+                    adminUserId,
                     values.slug(),
                     values.displayName(),
                     values.adminEmail(),
@@ -112,12 +131,14 @@ public class TenantRegistrationService {
                 Timestamp.from(now));
     }
 
-    private void insertAdminUser(UUID tenantId, RegistrationValues values, Instant now) {
-        jdbcTemplate.update("""
+    private UUID insertAdminUser(UUID tenantId, RegistrationValues values, Instant now) {
+        return jdbcTemplate.queryForObject("""
                 insert into tenant_users (
                     tenant_id, email, display_name, role, password_hash, created_at, updated_at
                 ) values (?, ?, ?, 'admin', ?, ?, ?)
+                returning id
                 """,
+                UUID.class,
                 tenantId,
                 values.adminEmail(),
                 values.adminDisplayName(),

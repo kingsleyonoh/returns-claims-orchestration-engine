@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout/base :: shell('Integration settings', ~{::section})}">
+<section class="space-y-4">
+    <div class="rce-card space-y-4">
+        <p class="text-sm font-semibold uppercase tracking-widest text-cyan-300">Settings</p>
+        <h1 class="text-4xl font-bold text-white">Integration settings</h1>
+        <p class="text-slate-300">Optional ecosystem integrations are disabled by default for local operation.</p>
+    </div>
+    <div class="grid gap-4 lg:grid-cols-2">
+        <article th:each="integration : ${integrations}" class="rce-card space-y-3">
+            <h2 class="text-lg font-semibold text-white" th:text="${integration.name}">Delivery Gateway</h2>
+            <p class="text-sm text-slate-300" th:text="${integration.description}">Integration is disabled by default.</p>
+            <span class="inline-flex rounded-full bg-slate-950 px-3 py-1 text-xs text-slate-300">disabled by default</span>
+        </article>
+    </div>
+    <nav class="rce-card text-sm text-slate-300">
+        <a class="text-cyan-200" href="/settings">Back to tenant settings</a>
+    </nav>
+</section>
+</html>

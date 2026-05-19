@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout/base :: shell('User management', ~{::section})}">
+<section class="space-y-4">
+    <div class="rce-card space-y-4">
+        <p class="text-sm font-semibold uppercase tracking-widest text-cyan-300">Settings</p>
+        <h1 class="text-4xl font-bold text-white">User management</h1>
+        <p class="text-slate-300">Create tenant users and assign admin, manager, agent, or viewer roles.</p>
+        <p th:if="${notice}" class="rounded-xl bg-cyan-400/10 p-4 text-sm text-cyan-200" th:text="${notice}">Notice</p>
+        <p th:if="${error}" class="rounded-xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-100" th:text="${error}">Error</p>
+    </div>
+    <div class="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
+        <div class="rce-card space-y-4">
+            <h2 class="text-lg font-semibold text-white">Tenant users</h2>
+            <table class="w-full text-sm text-slate-300">
+                <thead><tr><th>Email</th><th>Display name</th><th>Role</th><th>Status</th></tr></thead>
+                <tbody>
+                <tr th:each="user : ${users}">
+                    <td th:text="${user.email}">admin@example.com</td>
+                    <td th:text="${user.displayName}">Admin</td>
+                    <td th:text="${user.role}">admin</td>
+                    <td th:text="${user.active} ? 'active' : 'inactive'">active</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <form method="post" action="/settings/users" th:object="${userForm}" class="rce-card space-y-4">
+            <h2 class="text-lg font-semibold text-white">Invite user</h2>
+            <label class="block text-sm text-slate-300">Email
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="email" th:field="*{email}">
+            </label>
+            <label class="block text-sm text-slate-300">Display name
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="displayName" th:field="*{displayName}">
+            </label>
+            <label class="block text-sm text-slate-300">Role
+                <select class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="role" th:field="*{role}">
+                    <option th:each="role : ${roles}" th:value="${role}" th:text="${role}">agent</option>
+                </select>
+            </label>
+            <button class="rounded-xl bg-cyan-400/10 px-6 py-4 text-cyan-200" type="submit">Create user</button>
+        </form>
+    </div>
+</section>
+</html>

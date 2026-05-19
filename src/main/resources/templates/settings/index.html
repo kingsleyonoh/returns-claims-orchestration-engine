@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout/base :: shell('Tenant settings', ~{::section})}">
+<section class="space-y-4">
+    <div class="rce-card space-y-4">
+        <p class="text-sm font-semibold uppercase tracking-widest text-cyan-300">Admin</p>
+        <h1 class="text-4xl font-bold text-white">Tenant settings</h1>
+        <p class="text-slate-300">Manage tenant profile details and display-once API key rotation.</p>
+        <p th:if="${notice}" class="rounded-xl bg-cyan-400/10 p-4 text-sm text-cyan-200" th:text="${notice}">Notice</p>
+        <p th:if="${error}" class="rounded-xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-100" th:text="${error}">Error</p>
+    </div>
+    <div class="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
+        <form method="post" action="/settings/profile" th:object="${profileForm}" class="rce-card space-y-4">
+            <h2 class="text-lg font-semibold text-white">Tenant profile</h2>
+            <p class="text-sm text-slate-300">Slug: <span th:text="${profile.slug}">tenant</span></p>
+            <label class="block text-sm text-slate-300">Display name
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="displayName" th:field="*{displayName}">
+            </label>
+            <label class="block text-sm text-slate-300">Legal name
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="legalName" th:field="*{legalName}">
+            </label>
+            <label class="block text-sm text-slate-300">Timezone
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="timezone" th:field="*{timezone}">
+            </label>
+            <label class="block text-sm text-slate-300">Default currency
+                <input class="mt-2 w-full rounded-xl bg-slate-950 p-3 text-white" name="defaultCurrency" th:field="*{defaultCurrency}">
+            </label>
+            <button class="rounded-xl bg-cyan-400/10 px-6 py-4 text-cyan-200" type="submit">Save tenant profile</button>
+        </form>
+        <div class="rce-card space-y-4">
+            <h2 class="text-lg font-semibold text-white">API key rotation</h2>
+            <p class="text-sm text-slate-300">Raw API keys are never persisted and are only displayed after registration or rotation.</p>
+            <form method="post" action="/settings/api-key/rotate">
+                <button class="rounded-xl bg-cyan-400/10 px-6 py-4 text-cyan-200" type="submit">Rotate API key</button>
+            </form>
+            <code th:if="${newApiKey}" class="block rounded-xl border border-amber-300/30 bg-amber-300/10 p-4 text-amber-100" th:text="${newApiKey}">rce_key</code>
+            <nav class="space-y-2 text-sm text-slate-300">
+                <a class="block" href="/settings/users">User management</a>
+                <a class="block" href="/settings/carriers">Carrier accounts</a>
+                <a class="block" href="/settings/integrations">Integration settings</a>
+            </nav>
+        </div>
+    </div>
+</section>
+</html>

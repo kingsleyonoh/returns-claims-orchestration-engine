@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
@@ -27,7 +28,7 @@ class BaseUiLayoutIntegrationTest extends ApiIntegrationTestSupport {
     }
 
     @Test
-    void uiAssetsAreServedAndUnsupportedRegisterPostIsRejected() throws Exception {
+    void uiAssetsAreServedAndInvalidRegisterPostRendersValidation() throws Exception {
         mockMvc.perform(get("/static/css/app.css"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", containsString("text/css")))
@@ -35,6 +36,8 @@ class BaseUiLayoutIntegrationTest extends ApiIntegrationTestSupport {
                 .andExpect(content().string(containsString(".rce-card")));
 
         mockMvc.perform(post("/register"))
-                .andExpect(status().isMethodNotAllowed());
+                .andExpect(status().isOk())
+                .andExpect(model().attributeExists("validationErrors"))
+                .andExpect(content().string(containsString("Registration could not be completed")));
     }
 }
