@@ -1,5 +1,6 @@
 package com.klevar.claims.shipment;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -8,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -28,14 +30,16 @@ public class ShipmentApiController {
 
     private final ApiTenantContextResolver tenantContextResolver;
     private final ShipmentManualCreateService manualCreateService;
+    private final ShipmentEventIngestionService eventIngestionService;
     private final ShipmentQueryService queryService;
     private final ObjectMapper objectMapper;
 
     public ShipmentApiController(ApiTenantContextResolver tenantContextResolver,
-            ShipmentManualCreateService manualCreateService, ShipmentQueryService queryService,
-            ObjectMapper objectMapper) {
+            ShipmentManualCreateService manualCreateService, ShipmentEventIngestionService eventIngestionService,
+            ShipmentQueryService queryService, ObjectMapper objectMapper) {
         this.tenantContextResolver = tenantContextResolver;
         this.manualCreateService = manualCreateService;
+        this.eventIngestionService = eventIngestionService;
         this.queryService = queryService;
         this.objectMapper = objectMapper;
     }
@@ -66,6 +70,36 @@ public class ShipmentApiController {
         return toResponse(queryService.get(tenantContextResolver.currentTenant(request), id));
     }
 
+    @GetMapping("/{id}/events")
+    public ShipmentEventsResponse events(@PathVariable UUID id, HttpServletRequest request) {
+        List<ShipmentEventResponse> events = queryService.listEvents(tenantContextResolver.currentTenant(request), id)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+        return new ShipmentEventsResponse(events);
+    }
+
+    @PostMapping("/{id}/events")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ShipmentEventAppendResponse appendEvent(@PathVariable UUID id,
+            @Valid @RequestBody AppendShipmentEventApiRequest body, HttpServletRequest request) {
+        var tenantContext = tenantContextResolver.currentTenant(request);
+        ShipmentQueryService.ShipmentSummary shipment = queryService.get(tenantContext, id);
+        ShipmentEventIngestionService.ShipmentEventAppendResult result = eventIngestionService.upsertFromEvent(
+                tenantContext,
+                new ShipmentEventIngestionService.UpsertShipmentEventCommand(shipment.carrier(),
+                        shipment.trackingNumber(), shipment.externalShipmentId(), shipment.orderReference(),
+                        body.sourceEventId(), body.status(), body.occurredAt(), json(body.payload()),
+                        shipment.recipientSnapshot(), shipment.deliveryAddressSnapshot(), json(body.metadata())));
+        ShipmentQueryService.ShipmentEventSummary event = queryService.listEvents(tenantContext, result.shipmentId())
+                .stream()
+                .filter(candidate -> candidate.id().equals(result.eventId()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("shipment event was not persisted"));
+        ShipmentEventResponse response = toResponse(event);
+        return new ShipmentEventAppendResponse(result.inserted(), response.id(), response.status(), response);
+    }
+
     private ShipmentResponse toResponse(ShipmentManualCreateService.Shipment shipment) {
         return new ShipmentResponse(shipment.id(), shipment.externalShipmentId(), shipment.trackingNumber(),
                 shipment.carrier(), shipment.orderReference(), shipment.currentStatus(),
@@ -78,6 +112,12 @@ public class ShipmentApiController {
                 shipment.carrier(), shipment.orderReference(), shipment.currentStatus(),
                 readJson(shipment.recipientSnapshot()), readJson(shipment.deliveryAddressSnapshot()),
                 readJson(shipment.metadata()), shipment.lastEventAt(), shipment.createdAt(), shipment.updatedAt());
+    }
+
+    private ShipmentEventResponse toResponse(ShipmentQueryService.ShipmentEventSummary event) {
+        return new ShipmentEventResponse(event.id(), event.shipmentId(), event.sourceEventId(), event.carrier(),
+                event.status(), event.occurredAt(), readJson(event.payload()), event.dedupKey(), event.createdAt(),
+                event.updatedAt());
     }
 
     private String json(JsonNode node) {
@@ -95,6 +135,9 @@ public class ShipmentApiController {
     public record ShipmentsResponse(List<ShipmentResponse> shipments) {
     }
 
+    public record ShipmentEventsResponse(List<ShipmentEventResponse> events) {
+    }
+
     public record CreateShipmentApiRequest(
             @NotBlank @Pattern(regexp = "(?i)dhl|dpd|gls|manual") String carrier,
             @NotBlank @Size(max = 200) String trackingNumber,
@@ -105,6 +148,21 @@ public class ShipmentApiController {
             JsonNode recipientSnapshot,
             JsonNode deliveryAddressSnapshot,
             JsonNode metadata) {
+    }
+
+    public record AppendShipmentEventApiRequest(
+            @Size(max = 200) String sourceEventId,
+            @NotBlank @Pattern(regexp = "(?i)registered|in_transit|out_for_delivery|delivered|failed_attempt|returned|exception|unknown") String status,
+            @NotNull Instant occurredAt,
+            JsonNode payload,
+            JsonNode metadata) {
+    }
+
+    public record ShipmentEventAppendResponse(boolean inserted, UUID id, String status, ShipmentEventResponse event) {
+    }
+
+    public record ShipmentEventResponse(UUID id, UUID shipmentId, String sourceEventId, String carrier, String status,
+            Instant occurredAt, JsonNode payload, String dedupKey, Instant createdAt, Instant updatedAt) {
     }
 
     public record ShipmentResponse(UUID id, String externalShipmentId, String trackingNumber, String carrier,

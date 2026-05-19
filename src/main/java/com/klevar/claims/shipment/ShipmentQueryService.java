@@ -46,6 +46,27 @@ public class ShipmentQueryService {
                         rs.getTimestamp("updated_at").toInstant()), tenantContext.tenantId());
     }
 
+    public List<ShipmentEventSummary> listEvents(TenantContext tenantContext, UUID shipmentId) {
+        get(tenantContext, shipmentId);
+        return jdbcTemplate.query("""
+                select id, shipment_id, source_event_id, carrier, status, occurred_at, payload::text,
+                       dedup_key, created_at, updated_at
+                from shipment_events
+                where tenant_id = ? and shipment_id = ?
+                order by occurred_at desc, created_at desc
+                """, (rs, rowNum) -> new ShipmentEventSummary(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("shipment_id", UUID.class),
+                        rs.getString("source_event_id"),
+                        rs.getString("carrier"),
+                        rs.getString("status"),
+                        rs.getTimestamp("occurred_at").toInstant(),
+                        rs.getString("payload"),
+                        rs.getString("dedup_key"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()), tenantContext.tenantId(), shipmentId);
+    }
+
     public ShipmentSummary get(TenantContext tenantContext, UUID id) {
         requireTenant(tenantContext);
         if (id == null) {
@@ -88,5 +109,9 @@ public class ShipmentQueryService {
     public record ShipmentSummary(UUID id, String externalShipmentId, String trackingNumber, String carrier,
             String orderReference, String currentStatus, String recipientSnapshot, String deliveryAddressSnapshot,
             String metadata, Instant lastEventAt, Instant createdAt, Instant updatedAt) {
+    }
+
+    public record ShipmentEventSummary(UUID id, UUID shipmentId, String sourceEventId, String carrier, String status,
+            Instant occurredAt, String payload, String dedupKey, Instant createdAt, Instant updatedAt) {
     }
 }

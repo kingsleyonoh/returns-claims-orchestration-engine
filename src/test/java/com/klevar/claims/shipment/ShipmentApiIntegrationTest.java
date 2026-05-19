@@ -5,6 +5,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.UUID;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -68,6 +70,68 @@ class ShipmentApiIntegrationTest extends ApiIntegrationTestSupport {
                 .andExpect(jsonPath("$.metadata.source").value("api"));
 
         mockMvc.perform(get("/api/shipments/{id}", createdId).header("X-API-Key", tenantB.apiKey()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TENANT_RESOURCE_NOT_FOUND"));
+    }
+
+    @Test
+    void shipmentEventsApiAppendsListsAutoCreatesCaseAndRejectsCrossTenantAccess() throws Exception {
+        TenantRegistrationResult tenantA = registerTenant("shipment-events-api-a");
+        TenantRegistrationResult tenantB = registerTenant("shipment-events-api-b");
+
+        String createdBody = mockMvc.perform(post("/api/shipments")
+                        .header("X-API-Key", tenantA.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"carrier":"dhl","trackingNumber":"EVENT-API-1","currentStatus":"in_transit"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        UUID shipmentId = UUID.fromString(objectMapper.readTree(createdBody).get("id").asText());
+
+        mockMvc.perform(get("/api/shipments/{id}/events", shipmentId).header("X-API-Key", tenantA.apiKey()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.events.length()").value(0));
+
+        mockMvc.perform(post("/api/shipments/{id}/events", shipmentId)
+                        .header("X-API-Key", tenantA.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "sourceEventId":"event-api-1",
+                                  "status":"exception",
+                                  "occurredAt":"2026-05-19T10:00:00Z",
+                                  "payload":{"detail":"carrier exception"}
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.inserted").value(true))
+                .andExpect(jsonPath("$.status").value("exception"));
+
+        mockMvc.perform(get("/api/shipments/{id}/events", shipmentId).header("X-API-Key", tenantA.apiKey()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.events.length()").value(1))
+                .andExpect(jsonPath("$.events[0].status").value("exception"))
+                .andExpect(jsonPath("$.events[0].payload.detail").value("carrier exception"));
+
+        mockMvc.perform(post("/api/shipments/{id}/events", shipmentId)
+                        .header("X-API-Key", tenantA.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sourceEventId":"event-api-1","status":"delivered","occurredAt":"2026-05-19T10:05:00Z"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.inserted").value(false));
+
+        Integer caseCount = jdbcTemplate.queryForObject("""
+                select count(*) from claim_cases
+                where tenant_id = ? and shipment_id = ? and case_type = 'delivery_exception' and priority = 'high'
+                """, Integer.class, tenantA.tenantId(), shipmentId);
+        org.assertj.core.api.Assertions.assertThat(caseCount).isEqualTo(1);
+
+        mockMvc.perform(get("/api/shipments/{id}/events", shipmentId).header("X-API-Key", tenantB.apiKey()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("TENANT_RESOURCE_NOT_FOUND"));
     }

@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -11,6 +12,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.klevar.claims.claim.ClaimAutoCaseService;
+import com.klevar.claims.common.audit.AuditEvent;
+import com.klevar.claims.common.audit.AuditWriter;
 import com.klevar.claims.common.idempotency.IdempotencyKey;
 import com.klevar.claims.common.tenant.TenantContext;
 
@@ -20,14 +24,20 @@ public class ShipmentEventIngestionService {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final AuditWriter auditWriter;
+    private final ClaimAutoCaseService autoCaseService;
 
-    public ShipmentEventIngestionService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock) {
-        if (jdbcTemplate == null || objectMapper == null || clock == null) {
-            throw new IllegalArgumentException("jdbcTemplate, objectMapper and clock are required");
+    public ShipmentEventIngestionService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock,
+            AuditWriter auditWriter, ClaimAutoCaseService autoCaseService) {
+        if (jdbcTemplate == null || objectMapper == null || clock == null || auditWriter == null
+                || autoCaseService == null) {
+            throw new IllegalArgumentException("jdbcTemplate, objectMapper, clock, auditWriter and autoCaseService are required");
         }
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.auditWriter = auditWriter;
+        this.autoCaseService = autoCaseService;
     }
 
     @Transactional
@@ -39,12 +49,22 @@ public class ShipmentEventIngestionService {
         if (existing != null) {
             return existing;
         }
+        ShipmentAuditSnapshot beforeShipment = findShipmentForAudit(tenantContext, values.carrier(), values.trackingNumber());
         UUID shipmentId = upsertShipment(tenantContext, values);
         UUID eventId = insertEvent(tenantContext, shipmentId, values);
         if (eventId == null) {
             return findExistingEvent(tenantContext, values.dedupKey());
         }
         updateShipmentStatusFromInsertedEvent(tenantContext, shipmentId, values.status(), values.occurredAt());
+        ShipmentAuditSnapshot afterShipment = findShipmentForAudit(tenantContext, shipmentId);
+        auditWriter.write(AuditEvent.record(tenantContext.tenantId(), AuditEvent.Actor.apiKey(tenantContext.slug()),
+                "shipment", shipmentId, beforeShipment == null ? "shipment.created" : "shipment.updated",
+                beforeShipment == null ? Map.of() : beforeShipment.auditState(), afterShipment.auditState(), clock));
+        auditWriter.write(AuditEvent.record(tenantContext.tenantId(), AuditEvent.Actor.apiKey(tenantContext.slug()),
+                "shipment_event", eventId, "shipment_event.appended", Map.of(), auditState(shipmentId, values), clock));
+        autoCaseService.createOrUpdateForEvent(tenantContext,
+                new ClaimAutoCaseService.AutoCaseCommand(shipmentId, values.trackingNumber(), values.status(), eventId,
+                        values.sourceEventId()));
         return new ShipmentEventAppendResult(shipmentId, eventId, values.dedupKey(), true);
     }
 
@@ -100,6 +120,41 @@ public class ShipmentEventIngestionService {
                 tenantContext.tenantId(), shipmentId, Timestamp.from(occurredAt));
     }
 
+    private ShipmentAuditSnapshot findShipmentForAudit(TenantContext tenantContext, String carrier, String trackingNumber) {
+        return jdbcTemplate.query("""
+                select id, carrier, tracking_number, current_status, external_shipment_id, order_reference, last_event_at
+                from shipments
+                where tenant_id = ? and carrier = ? and tracking_number = ?
+                """, (rs, rowNum) -> new ShipmentAuditSnapshot(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("carrier"),
+                        rs.getString("tracking_number"),
+                        rs.getString("current_status"),
+                        rs.getString("external_shipment_id"),
+                        rs.getString("order_reference"),
+                        rs.getTimestamp("last_event_at") == null ? null : rs.getTimestamp("last_event_at").toInstant()),
+                tenantContext.tenantId(), carrier, trackingNumber)
+                .stream()
+                .findFirst()
+                .orElse(null);
+    }
+
+    private ShipmentAuditSnapshot findShipmentForAudit(TenantContext tenantContext, UUID shipmentId) {
+        return jdbcTemplate.queryForObject("""
+                select id, carrier, tracking_number, current_status, external_shipment_id, order_reference, last_event_at
+                from shipments
+                where tenant_id = ? and id = ?
+                """, (rs, rowNum) -> new ShipmentAuditSnapshot(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("carrier"),
+                        rs.getString("tracking_number"),
+                        rs.getString("current_status"),
+                        rs.getString("external_shipment_id"),
+                        rs.getString("order_reference"),
+                        rs.getTimestamp("last_event_at") == null ? null : rs.getTimestamp("last_event_at").toInstant()),
+                tenantContext.tenantId(), shipmentId);
+    }
+
     private ShipmentEventAppendResult findExistingEvent(TenantContext tenantContext, String dedupKey) {
         return jdbcTemplate.query("""
                 select shipment_id, id, dedup_key
@@ -115,6 +170,20 @@ public class ShipmentEventIngestionService {
                 .orElse(null);
     }
 
+    private static Map<String, Object> auditState(UUID shipmentId, EventValues values) {
+        return Map.ofEntries(
+                Map.entry("shipmentId", shipmentId.toString()),
+                Map.entry("carrier", values.carrier()),
+                Map.entry("trackingNumber", values.trackingNumber()),
+                Map.entry("status", values.status()),
+                Map.entry("occurredAt", values.occurredAt()),
+                Map.entry("dedupKey", values.dedupKey()));
+    }
+
+    private static Object value(Object value) {
+        return value == null ? "" : value;
+    }
+
     private static void requireTenant(TenantContext tenantContext) {
         if (tenantContext == null) {
             throw new IllegalArgumentException("tenantContext is required");
@@ -127,6 +196,19 @@ public class ShipmentEventIngestionService {
     }
 
     public record ShipmentEventAppendResult(UUID shipmentId, UUID eventId, String dedupKey, boolean inserted) {
+    }
+
+    private record ShipmentAuditSnapshot(UUID id, String carrier, String trackingNumber, String currentStatus,
+            String externalShipmentId, String orderReference, Instant lastEventAt) {
+        Map<String, Object> auditState() {
+            return Map.ofEntries(
+                    Map.entry("carrier", carrier),
+                    Map.entry("trackingNumber", trackingNumber),
+                    Map.entry("currentStatus", currentStatus),
+                    Map.entry("externalShipmentId", value(externalShipmentId)),
+                    Map.entry("orderReference", value(orderReference)),
+                    Map.entry("lastEventAt", value(lastEventAt)));
+        }
     }
 
     private record EventValues(String carrier, String trackingNumber, String externalShipmentId, String orderReference,

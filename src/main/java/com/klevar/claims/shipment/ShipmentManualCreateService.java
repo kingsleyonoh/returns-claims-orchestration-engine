@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -14,6 +15,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.klevar.claims.common.api.TenantResourceConflictException;
+import com.klevar.claims.common.audit.AuditEvent;
+import com.klevar.claims.common.audit.AuditWriter;
 import com.klevar.claims.common.tenant.TenantContext;
 
 @Service
@@ -26,14 +29,17 @@ public class ShipmentManualCreateService {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final AuditWriter auditWriter;
 
-    public ShipmentManualCreateService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock) {
-        if (jdbcTemplate == null || objectMapper == null || clock == null) {
-            throw new IllegalArgumentException("jdbcTemplate, objectMapper and clock are required");
+    public ShipmentManualCreateService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock,
+            AuditWriter auditWriter) {
+        if (jdbcTemplate == null || objectMapper == null || clock == null || auditWriter == null) {
+            throw new IllegalArgumentException("jdbcTemplate, objectMapper, clock and auditWriter are required");
         }
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.auditWriter = auditWriter;
     }
 
     @Transactional
@@ -53,7 +59,10 @@ public class ShipmentManualCreateService {
                     values.trackingNumber(), values.carrier(), values.orderReference(), values.currentStatus(),
                     values.recipientSnapshot(), values.deliveryAddressSnapshot(), values.metadata(),
                     Timestamp.from(now), Timestamp.from(now));
-            return get(tenantContext, id);
+            Shipment shipment = get(tenantContext, id);
+            auditWriter.write(AuditEvent.record(tenantContext.tenantId(), AuditEvent.Actor.apiKey(tenantContext.slug()),
+                    "shipment", shipment.id(), "shipment.created", Map.of(), auditState(shipment), clock));
+            return shipment;
         } catch (DuplicateKeyException ex) {
             throw new TenantResourceConflictException("Shipment already exists for tenant");
         }
@@ -81,6 +90,19 @@ public class ShipmentManualCreateService {
                         rs.getTimestamp("created_at").toInstant(),
                         rs.getTimestamp("updated_at").toInstant()),
                 tenantContext.tenantId(), id);
+    }
+
+    private static Map<String, Object> auditState(Shipment shipment) {
+        return Map.ofEntries(
+                Map.entry("trackingNumber", shipment.trackingNumber()),
+                Map.entry("carrier", shipment.carrier()),
+                Map.entry("currentStatus", shipment.currentStatus()),
+                Map.entry("externalShipmentId", value(shipment.externalShipmentId())),
+                Map.entry("orderReference", value(shipment.orderReference())));
+    }
+
+    private static Object value(Object value) {
+        return value == null ? "" : value;
     }
 
     private static void requireTenant(TenantContext tenantContext) {

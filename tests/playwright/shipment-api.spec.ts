@@ -46,4 +46,26 @@ test('shipments API works through the running server', async ({ request }) => {
   expect(fetched.status()).toBe(200);
   const fetchedBody = await fetched.json();
   expect(fetchedBody.metadata.source).toBe('playwright');
+
+  const appended = await request.post(`${baseUrl}/api/shipments/${createdBody.id}/events`, {
+    headers: { 'X-API-Key': apiKey },
+    data: {
+      sourceEventId: `event-${suffix}`,
+      status: 'exception',
+      occurredAt: '2026-05-19T10:00:00Z',
+      payload: { detail: 'playwright exception' }
+    }
+  });
+  expect(appended.status()).toBe(201);
+  const appendedBody = await appended.json();
+  expect(appendedBody.inserted).toBe(true);
+  expect(appendedBody.status).toBe('exception');
+
+  const events = await request.get(`${baseUrl}/api/shipments/${createdBody.id}/events`, {
+    headers: { 'X-API-Key': apiKey }
+  });
+  expect(events.status()).toBe(200);
+  const eventsBody = await events.json();
+  expect(eventsBody.events).toHaveLength(1);
+  expect(eventsBody.events[0].payload.detail).toBe('playwright exception');
 });
