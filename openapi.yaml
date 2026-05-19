@@ -11,7 +11,9 @@ paths:
     post: { summary: Rotate API key, responses: { '200': { description: OK } } }
   /api/users:
     get: { summary: List users, responses: { '200': { description: OK } } }
-    post: { summary: Create user, responses: { '200': { description: OK } } }
+    post: { summary: Create user, responses: { '201': { description: Created } } }
+  /api/users/{id}:
+    patch: { summary: Update user, responses: { '200': { description: OK }, '404': { description: Not Found } } }
   /api/shipments:
     get: { summary: List shipments, responses: { '200': { description: OK } } }
     post: { summary: Create shipment, responses: { '200': { description: OK } } }

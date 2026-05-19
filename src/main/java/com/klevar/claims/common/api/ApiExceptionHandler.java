@@ -105,6 +105,20 @@ public class ApiExceptionHandler {
         return error(HttpStatus.CONFLICT, "TENANT_REGISTRATION_CONFLICT", exception.getMessage(), request);
     }
 
+    @ExceptionHandler(TenantResourceConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleTenantResourceConflict(
+            TenantResourceConflictException exception,
+            WebRequest request) {
+        return error(HttpStatus.CONFLICT, "TENANT_RESOURCE_CONFLICT", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(TenantResourceNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleTenantResourceNotFound(
+            TenantResourceNotFoundException exception,
+            WebRequest request) {
+        return error(HttpStatus.NOT_FOUND, "TENANT_RESOURCE_NOT_FOUND", exception.getMessage(), request);
+    }
+
     private ResponseEntity<ApiErrorResponse> badRequest(
             String code,
             String message,
