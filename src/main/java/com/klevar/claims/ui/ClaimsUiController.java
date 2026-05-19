@@ -1,0 +1,139 @@
+package com.klevar.claims.ui;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+import jakarta.servlet.http.HttpServletRequest;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import com.klevar.claims.claim.ClaimCase;
+import com.klevar.claims.claim.ClaimCreateService;
+import com.klevar.claims.claim.ClaimQueryService;
+import com.klevar.claims.common.tenant.TenantContext;
+import com.klevar.claims.shipment.ShipmentManualCreateService;
+import com.klevar.claims.shipment.ShipmentQueryService;
+import com.klevar.claims.tenant.SessionTenantContextResolver;
+import com.klevar.claims.tenant.TenantUserService;
+
+@Controller
+@RequestMapping("/claims")
+public class ClaimsUiController {
+
+    private static final List<String> CARRIERS = List.of("dhl", "dpd", "gls", "manual");
+    private static final List<String> CASE_TYPES = List.of("failed_attempt", "return_request", "delivery_exception",
+            "incorrect_address", "customer_refund", "carrier_reimbursement", "lost_parcel", "damage_claim");
+    private static final List<String> PRIORITIES = List.of("low", "medium", "high", "urgent");
+
+    private final SessionTenantContextResolver resolver;
+    private final ShipmentQueryService shipmentQueryService;
+    private final ShipmentManualCreateService shipmentCreateService;
+    private final ClaimCreateService claimCreateService;
+    private final ClaimQueryService claimQueryService;
+    private final TenantUserService tenantUserService;
+
+    public ClaimsUiController(SessionTenantContextResolver resolver, ShipmentQueryService shipmentQueryService,
+            ShipmentManualCreateService shipmentCreateService, ClaimCreateService claimCreateService,
+            ClaimQueryService claimQueryService, TenantUserService tenantUserService) {
+        this.resolver = resolver;
+        this.shipmentQueryService = shipmentQueryService;
+        this.shipmentCreateService = shipmentCreateService;
+        this.claimCreateService = claimCreateService;
+        this.claimQueryService = claimQueryService;
+        this.tenantUserService = tenantUserService;
+    }
+
+    @GetMapping("/new")
+    public String newClaim(HttpServletRequest request, Model model) {
+        addIntakeModel(request, model, new ClaimIntakeForm("manual", null, null, "delivery_exception", null,
+                "medium", null, null), null);
+        return "claims/new";
+    }
+
+    @PostMapping("/new")
+    public String createClaim(@ModelAttribute ClaimIntakeForm form, HttpServletRequest request,
+            RedirectAttributes redirectAttributes, Model model) {
+        try {
+            TenantContext tenantContext = resolver.resolve(request);
+            UUID shipmentId = resolveShipment(tenantContext, form).id();
+            ClaimCase claim = claimCreateService.create(tenantContext, new ClaimCreateService.CreateClaimCommand(
+                    shipmentId, form.caseType(), form.priority(), form.ownerUuid(), null, null, form.estimatedAmount(),
+                    null, null, null, form.summary(), "{}"));
+            redirectAttributes.addFlashAttribute("notice", "Claim " + claim.claimNumber() + " created");
+            return "redirect:/claims/" + claim.id();
+        } catch (RuntimeException ex) {
+            addIntakeModel(request, model, form, "Claim could not be created: " + ex.getMessage());
+            return "claims/new";
+        }
+    }
+
+    @GetMapping("/{id}")
+    public String claimDetail(@PathVariable UUID id, HttpServletRequest request, Model model) {
+        model.addAttribute("claim", claimQueryService.get(resolver.resolve(request), id));
+        return "claims/detail";
+    }
+
+    private ShipmentQueryService.ShipmentSummary resolveShipment(TenantContext tenantContext, ClaimIntakeForm form) {
+        String carrier = normalize(form.carrier(), "carrier");
+        String trackingNumber = requireText(form.trackingNumber(), "trackingNumber");
+        return shipmentQueryService.findByCarrierAndTracking(tenantContext, carrier, trackingNumber)
+                .orElseGet(() -> toSummary(shipmentCreateService.create(tenantContext,
+                        new ShipmentManualCreateService.CreateShipmentCommand(carrier, trackingNumber, null,
+                                stripNullable(form.orderReference()), "registered", "{}", "{}", "{}"))));
+    }
+
+    private ShipmentQueryService.ShipmentSummary toSummary(ShipmentManualCreateService.Shipment shipment) {
+        return new ShipmentQueryService.ShipmentSummary(shipment.id(), shipment.externalShipmentId(),
+                shipment.trackingNumber(), shipment.carrier(), shipment.orderReference(), shipment.currentStatus(),
+                shipment.recipientSnapshot(), shipment.deliveryAddressSnapshot(), shipment.metadata(),
+                shipment.lastEventAt(), shipment.createdAt(), shipment.updatedAt());
+    }
+
+    private void addIntakeModel(HttpServletRequest request, Model model, ClaimIntakeForm form, String error) {
+        TenantContext tenantContext = resolver.resolve(request);
+        model.addAttribute("claimForm", form);
+        model.addAttribute("carriers", CARRIERS);
+        model.addAttribute("caseTypes", CASE_TYPES);
+        model.addAttribute("priorities", PRIORITIES);
+        model.addAttribute("users", tenantUserService.list(tenantContext).stream()
+                .filter(TenantUserService.TenantUser::active)
+                .toList());
+        model.addAttribute("error", error);
+    }
+
+    private static String normalize(String value, String field) {
+        String normalized = requireText(value, field).toLowerCase(Locale.ROOT);
+        if (!CARRIERS.contains(normalized)) {
+            throw new IllegalArgumentException(field + " is not supported");
+        }
+        return normalized;
+    }
+
+    private static String requireText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(field + " is required");
+        }
+        return value.strip();
+    }
+
+    private static String stripNullable(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    public record ClaimIntakeForm(String carrier, String trackingNumber, String orderReference, String caseType,
+            String summary, String priority, String ownerUserId, BigDecimal estimatedAmount) {
+
+        UUID ownerUuid() {
+            return ownerUserId == null || ownerUserId.isBlank() ? null : UUID.fromString(ownerUserId);
+        }
+    }
+}

@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "build:css": "npx tailwindcss@3.4.17 -c tailwind.config.js -i ./src/main/resources/static/css/tailwind.css -o ./src/main/resources/static/css/app.css --minify",
+    "build:css": "npx tailwindcss@3.4.17 -c tailwind.config.js -i ./src/main/resources/static/css/tailwind.css -o ./src/main/resources/static/css/app.css --minify && node scripts/format-tailwind-css.mjs ./src/main/resources/static/css/app.css",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

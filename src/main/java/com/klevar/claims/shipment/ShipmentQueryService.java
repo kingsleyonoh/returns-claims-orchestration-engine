@@ -67,6 +67,32 @@ public class ShipmentQueryService {
                         rs.getTimestamp("updated_at").toInstant()), tenantContext.tenantId(), shipmentId);
     }
 
+    public java.util.Optional<ShipmentSummary> findByCarrierAndTracking(
+            TenantContext tenantContext, String carrier, String trackingNumber) {
+        requireTenant(tenantContext);
+        return jdbcTemplate.query("""
+                select id, external_shipment_id, tracking_number, carrier, order_reference,
+                       current_status, recipient_snapshot::text, delivery_address_snapshot::text, metadata::text,
+                       last_event_at, created_at, updated_at
+                from shipments
+                where tenant_id = ? and carrier = ? and tracking_number = ?
+                """, (rs, rowNum) -> new ShipmentSummary(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("external_shipment_id"),
+                        rs.getString("tracking_number"),
+                        rs.getString("carrier"),
+                        rs.getString("order_reference"),
+                        rs.getString("current_status"),
+                        rs.getString("recipient_snapshot"),
+                        rs.getString("delivery_address_snapshot"),
+                        rs.getString("metadata"),
+                        timestamp(rs.getTimestamp("last_event_at")),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()), tenantContext.tenantId(), carrier, trackingNumber)
+                .stream()
+                .findFirst();
+    }
+
     public ShipmentSummary get(TenantContext tenantContext, UUID id) {
         requireTenant(tenantContext);
         if (id == null) {

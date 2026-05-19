@@ -64,12 +64,42 @@ test('claims API creates, lists, fetches, and rejects invalid requests over real
   const fetchedBody = await fetched.json();
   expect(fetchedBody.summary).toBe('E2E delivery exception needs owner and deadlines');
 
+  const patched = await request.patch(`${baseUrl}/api/claims/${createdBody.id}`, {
+    headers: { 'X-API-Key': apiKey },
+    data: {
+      summary: 'E2E claim was patched by operations',
+      priority: 'high',
+      classification: { channel: 'playwright', patched: true }
+    }
+  });
+  expect(patched.status()).toBe(200);
+  const patchedBody = await patched.json();
+  expect(patchedBody.summary).toBe('E2E claim was patched by operations');
+  expect(patchedBody.priority).toBe('high');
+  expect(patchedBody.classification.patched).toBe(true);
+
+  const assigned = await request.post(`${baseUrl}/api/claims/${createdBody.id}/assign`, {
+    headers: { 'X-API-Key': apiKey },
+    data: { ownerUserId }
+  });
+  expect(assigned.status()).toBe(200);
+  expect((await assigned.json()).ownerUserId).toBe(ownerUserId);
+
   const transitioned = await request.post(`${baseUrl}/api/claims/${createdBody.id}/transition`, {
     headers: { 'X-API-Key': apiKey },
     data: { status: 'waiting_evidence' }
   });
   expect(transitioned.status()).toBe(200);
   expect((await transitioned.json()).status).toBe('waiting_evidence');
+
+  const timeline = await request.get(`${baseUrl}/api/claims/${createdBody.id}/timeline`, {
+    headers: { 'X-API-Key': apiKey }
+  });
+  expect(timeline.status()).toBe(200);
+  const timelineBody = await timeline.json();
+  expect(timelineBody.events.map((event: { action: string }) => event.action)).toContain('claim.updated');
+  expect(timelineBody.events.map((event: { action: string }) => event.action)).toContain('claim.assigned');
+  expect(timelineBody.events.map((event: { action: string }) => event.action)).toContain('claim.transitioned');
 
   const invalidTransition = await request.post(`${baseUrl}/api/claims/${createdBody.id}/transition`, {
     headers: { 'X-API-Key': apiKey },
