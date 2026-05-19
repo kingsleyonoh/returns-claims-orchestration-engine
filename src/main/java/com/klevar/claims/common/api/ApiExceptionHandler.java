@@ -16,6 +16,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 
+import com.klevar.claims.tenant.TenantAuthenticationException;
+import com.klevar.claims.tenant.TenantAuthorizationException;
+import com.klevar.claims.tenant.TenantRegistrationConflictException;
+import com.klevar.claims.tenant.TenantRegistrationDisabledException;
+
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
@@ -67,6 +72,39 @@ public class ApiExceptionHandler {
                 List.of(error));
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiErrorResponse> handleIllegalArgument(IllegalArgumentException exception, WebRequest request) {
+        return badRequest("INVALID_REQUEST", exception.getMessage(), request, List.of());
+    }
+
+    @ExceptionHandler(TenantAuthenticationException.class)
+    public ResponseEntity<ApiErrorResponse> handleTenantAuthentication(
+            TenantAuthenticationException exception,
+            WebRequest request) {
+        return error(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(TenantAuthorizationException.class)
+    public ResponseEntity<ApiErrorResponse> handleTenantAuthorization(
+            TenantAuthorizationException exception,
+            WebRequest request) {
+        return error(HttpStatus.FORBIDDEN, "TENANT_ACCESS_DENIED", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(TenantRegistrationDisabledException.class)
+    public ResponseEntity<ApiErrorResponse> handleTenantRegistrationDisabled(
+            TenantRegistrationDisabledException exception,
+            WebRequest request) {
+        return error(HttpStatus.FORBIDDEN, "TENANT_REGISTRATION_DISABLED", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(TenantRegistrationConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleTenantRegistrationConflict(
+            TenantRegistrationConflictException exception,
+            WebRequest request) {
+        return error(HttpStatus.CONFLICT, "TENANT_REGISTRATION_CONFLICT", exception.getMessage(), request);
+    }
+
     private ResponseEntity<ApiErrorResponse> badRequest(
             String code,
             String message,
@@ -79,6 +117,20 @@ public class ApiExceptionHandler {
                 message,
                 requestPath(request),
                 validationErrors));
+    }
+
+    private ResponseEntity<ApiErrorResponse> error(
+            HttpStatus status,
+            String code,
+            String message,
+            WebRequest request) {
+        return ResponseEntity.status(status).body(ApiErrorResponse.of(
+                Instant.now(clock),
+                status.value(),
+                code,
+                message,
+                requestPath(request),
+                List.of()));
     }
 
     private static ApiErrorResponse.ValidationError toValidationError(FieldError fieldError) {
