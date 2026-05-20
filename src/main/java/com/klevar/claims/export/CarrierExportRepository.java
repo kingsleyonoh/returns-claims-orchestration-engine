@@ -27,6 +27,11 @@ class CarrierExportRepository {
                 (rs, rowNum) -> map(rs), tenantContext.tenantId(), claimId);
     }
 
+    List<CarrierExport> listForTenant(TenantContext tenantContext) {
+        return jdbcTemplate.query(sql() + " where tenant_id = ? order by created_at desc",
+                (rs, rowNum) -> map(rs), tenantContext.tenantId());
+    }
+
     CarrierExport get(TenantContext tenantContext, UUID exportId) {
         return jdbcTemplate.query(sql() + " where tenant_id = ? and id = ?", (rs, rowNum) -> map(rs),
                 tenantContext.tenantId(), exportId).stream().findFirst()

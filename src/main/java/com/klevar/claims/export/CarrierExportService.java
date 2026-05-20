@@ -71,6 +71,11 @@ public class CarrierExportService {
         return repository.listForClaim(tenantContext, claimId);
     }
 
+    public List<CarrierExport> listForTenant(TenantContext tenantContext) {
+        requireTenant(tenantContext);
+        return repository.listForTenant(tenantContext);
+    }
+
     CarrierExport get(TenantContext tenantContext, UUID exportId) {
         requireTenant(tenantContext);
         return repository.get(tenantContext, exportId);
