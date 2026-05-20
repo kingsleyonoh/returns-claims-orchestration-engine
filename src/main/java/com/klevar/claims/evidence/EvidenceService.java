@@ -76,6 +76,18 @@ public class EvidenceService {
                 timestamp(values.capturedAt()), payload, Timestamp.from(now), Timestamp.from(now));
         return get(tenantContext, id);
     }
+
+    @Transactional
+    public void delete(TenantContext tenantContext, UUID evidenceId) {
+        EvidenceItem item = get(tenantContext, evidenceId);
+        int deleted = jdbcTemplate.update("delete from evidence_items where tenant_id = ? and id = ?",
+                tenantContext.tenantId(), item.id());
+        if (deleted != 1) {
+            throw new TenantResourceNotFoundException("Evidence item was not found for tenant");
+        }
+        fileStorage.delete(tenantContext.tenantId(), item.storageRef());
+    }
+
     private EvidenceFileStorage.StoredEvidenceFile storeFileIfPresent(UUID tenantId, UUID caseId, EvidenceValues values) {
         EvidenceFileStorage.StoreEvidenceFileCommand file = EvidenceFileUpload.from(values);
         return file == null ? null : fileStorage.store(tenantId, caseId, file);
