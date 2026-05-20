@@ -19,7 +19,12 @@ paths:
     post: { summary: Create shipment, responses: { '200': { description: OK } } }
   /api/claims:
     get: { summary: List claims, responses: { '200': { description: OK } } }
-    post: { summary: Create claim, responses: { '200': { description: OK } } }
+    post: { summary: Create claim, responses: { '201': { description: Created } } }
+  /api/claims/{id}/evidence:
+    get: { summary: List claim evidence with checklist and completeness, responses: { '200': { description: OK }, '404': { description: Not Found } } }
+    post: { summary: Attach evidence metadata and optional local file, responses: { '201': { description: Created }, '400': { description: Invalid evidence payload or file }, '404': { description: Not Found } } }
+  /api/evidence/{id}:
+    get: { summary: Fetch tenant-scoped evidence metadata, responses: { '200': { description: OK }, '404': { description: Not Found } } }
   /api/integrations:
     get: { summary: List integration settings, responses: { '200': { description: OK } } }
   /api/health:

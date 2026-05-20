@@ -12,25 +12,24 @@ class CarrierClaimPolicyRegistryIntegrationTest {
     private final CarrierClaimPolicyRegistry registry = CarrierClaimPolicyRegistry.withMvpPolicies();
 
     @Test
-    void dhlMvpPolicyCellsResolveThroughRegistryWithRequiredFields() {
-        List<String> caseTypes = List.of(
-                "delivery_exception",
-                "failed_attempt",
-                "return_request",
-                "incorrect_address",
-                "customer_refund",
-                "carrier_reimbursement");
+    void allMvpPolicyCellsResolveThroughRegistryWithRequiredFields() {
+        List<PolicyCell> cells = List.of(
+                commercialCell("dhl"), commercialCell("dpd"), commercialCell("gls"),
+                new PolicyCell("manual", List.of("delivery_exception", "failed_attempt", "return_request",
+                        "incorrect_address", "customer_refund", "carrier_reimbursement", "lost_parcel", "damage_claim")));
 
-        for (String caseType : caseTypes) {
-            CarrierClaimPolicy policy = registry.register("dhl", caseType);
+        for (PolicyCell cell : cells) {
+            for (String caseType : cell.caseTypes()) {
+                CarrierClaimPolicy policy = registry.register(cell.carrier(), caseType);
 
-            assertThat(policy.carrier()).isEqualTo("dhl");
-            assertThat(policy.caseType()).isEqualTo(caseType);
-            assertThat(policy.requiredEvidenceTypes()).isNotEmpty();
-            assertThat(policy.claimDeadlineRule()).isNotBlank();
-            assertThat(policy.exportTemplate()).startsWith("dhl_");
-            assertThat(policy.defaultResolutionActions()).isNotEmpty();
-            assertThat(policy.autoEscalationRules()).isNotEmpty();
+                assertThat(policy.carrier()).isEqualTo(cell.carrier());
+                assertThat(policy.caseType()).isEqualTo(caseType);
+                assertThat(policy.requiredEvidenceTypes()).isNotEmpty();
+                assertThat(policy.claimDeadlineRule()).isNotBlank();
+                assertThat(policy.exportTemplate()).startsWith(cell.carrier() + "_");
+                assertThat(policy.defaultResolutionActions()).isNotEmpty();
+                assertThat(policy.autoEscalationRules()).isNotEmpty();
+            }
         }
     }
 
@@ -59,5 +58,13 @@ class CarrierClaimPolicyRegistryIntegrationTest {
         assertThatThrownBy(() -> registry.register("dhl", " "))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("caseType is required");
+    }
+
+    private static PolicyCell commercialCell(String carrier) {
+        return new PolicyCell(carrier, List.of("delivery_exception", "failed_attempt", "return_request",
+                "incorrect_address", "customer_refund", "carrier_reimbursement"));
+    }
+
+    private record PolicyCell(String carrier, List<String> caseTypes) {
     }
 }
