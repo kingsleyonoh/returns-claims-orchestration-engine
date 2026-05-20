@@ -15,6 +15,7 @@ import com.klevar.claims.common.api.TenantResourceNotFoundException;
 import com.klevar.claims.common.audit.AuditEvent;
 import com.klevar.claims.common.audit.AuditWriter;
 import com.klevar.claims.common.tenant.TenantContext;
+import com.klevar.claims.notification.NotificationOutboxService;
 
 @Service
 public class ClaimCreateService {
@@ -24,19 +25,21 @@ public class ClaimCreateService {
     private final Clock clock;
     private final AuditWriter auditWriter;
     private final ClaimQueryService queryService;
+    private final NotificationOutboxService notificationOutboxService;
 
     public ClaimCreateService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock, AuditWriter auditWriter,
-            ClaimQueryService queryService) {
+            ClaimQueryService queryService, NotificationOutboxService notificationOutboxService) {
         if (jdbcTemplate == null || objectMapper == null || clock == null || auditWriter == null
-                || queryService == null) {
+                || queryService == null || notificationOutboxService == null) {
             throw new IllegalArgumentException(
-                    "jdbcTemplate, objectMapper, clock, auditWriter and queryService are required");
+                    "jdbcTemplate, objectMapper, clock, auditWriter, queryService and notificationOutboxService are required");
         }
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.auditWriter = auditWriter;
         this.queryService = queryService;
+        this.notificationOutboxService = notificationOutboxService;
     }
 
     @Transactional
@@ -62,6 +65,7 @@ public class ClaimCreateService {
         ClaimCase claim = getInserted(tenantContext, id);
         auditWriter.write(AuditEvent.record(tenantContext.tenantId(), AuditEvent.Actor.apiKey(tenantContext.slug()),
                 "claim_case", claim.id(), "claim.created", java.util.Map.of(), ClaimAuditState.from(claim), clock));
+        notificationOutboxService.enqueueClaimLifecycleEvent(tenantContext, "claim.created", claim);
         return claim;
     }
 

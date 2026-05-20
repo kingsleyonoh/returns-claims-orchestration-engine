@@ -4,6 +4,7 @@ import java.time.Instant;
 
 public record DeliveryGatewayTrackingEvent(
         String messageId,
+        String tenantId,
         String sourceEventId,
         String carrier,
         String trackingNumber,

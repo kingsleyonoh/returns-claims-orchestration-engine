@@ -3,19 +3,22 @@ package com.klevar.claims.integration;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.domain.Range;
 import org.springframework.data.redis.RedisSystemException;
-import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
+import org.springframework.data.redis.connection.stream.RecordId;
 import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -57,11 +60,36 @@ public class DeliveryGatewayRedisStreamClient {
         }
     }
 
+    public List<DeliveryGatewayTrackingEvent> readPendingEvents(String consumerName, int count, Duration minIdle) {
+        String consumer = DeliveryGatewayTrackingStatus.requireText(consumerName, "consumerName");
+        requirePositiveCount(count);
+        Duration idleFor = minIdle == null ? Duration.ZERO : minIdle;
+        Range<String> allMessageIds = Range.unbounded();
+        var pending = redisTemplate.opsForStream().pending(
+                properties.stream(), properties.consumerGroup(), allMessageIds, count);
+        if (pending == null || pending.isEmpty()) {
+            return List.of();
+        }
+        List<RecordId> ids = new ArrayList<>();
+        for (var message : pending) {
+            if (message.getElapsedTimeSinceLastDelivery().compareTo(idleFor) >= 0) {
+                ids.add(message.getId());
+            }
+        }
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<MapRecord<String, Object, Object>> records = redisTemplate.opsForStream().claim(
+                properties.stream(), properties.consumerGroup(), consumer, idleFor, ids.toArray(RecordId[]::new));
+        if (records == null || records.isEmpty()) {
+            return List.of();
+        }
+        return records.stream().map(this::mapRecord).toList();
+    }
+
     public List<DeliveryGatewayTrackingEvent> readNewEvents(String consumerName, int count, Duration block) {
         String consumer = DeliveryGatewayTrackingStatus.requireText(consumerName, "consumerName");
-        if (count < 1) {
-            throw new IllegalArgumentException("count must be greater than zero");
-        }
+        requirePositiveCount(count);
         Duration blockFor = block == null ? Duration.ZERO : block;
         StreamReadOptions options = StreamReadOptions.empty().count(count).block(blockFor);
         List<MapRecord<String, Object, Object>> records = redisTemplate.opsForStream().read(
@@ -80,10 +108,17 @@ public class DeliveryGatewayRedisStreamClient {
         return acknowledged == null ? 0L : acknowledged;
     }
 
+    private void requirePositiveCount(int count) {
+        if (count < 1) {
+            throw new IllegalArgumentException("count must be greater than zero");
+        }
+    }
+
     private DeliveryGatewayTrackingEvent mapRecord(MapRecord<String, Object, Object> record) {
         Map<Object, Object> values = record.getValue();
         return new DeliveryGatewayTrackingEvent(
                 record.getId().getValue(),
+                DeliveryGatewayTrackingStatus.nullableText(text(values, "tenant_id", "tenantId")),
                 text(values, "source_event_id", "sourceEventId"),
                 DeliveryGatewayTrackingStatus.requireText(text(values, "carrier"), "carrier").toLowerCase(),
                 DeliveryGatewayTrackingStatus.requireText(

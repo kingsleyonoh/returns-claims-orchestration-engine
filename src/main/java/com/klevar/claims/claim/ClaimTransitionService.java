@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.klevar.claims.common.audit.AuditEvent;
 import com.klevar.claims.common.audit.AuditWriter;
 import com.klevar.claims.common.tenant.TenantContext;
+import com.klevar.claims.notification.NotificationOutboxService;
 
 @Service
 public class ClaimTransitionService {
@@ -34,13 +35,15 @@ public class ClaimTransitionService {
     private final Clock clock;
     private final AuditWriter auditWriter;
     private final ClaimQueryService queryService;
+    private final NotificationOutboxService notificationOutboxService;
 
     public ClaimTransitionService(JdbcTemplate jdbcTemplate, Clock clock, AuditWriter auditWriter,
-            ClaimQueryService queryService) {
+            ClaimQueryService queryService, NotificationOutboxService notificationOutboxService) {
         this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
         this.auditWriter = auditWriter;
         this.queryService = queryService;
+        this.notificationOutboxService = notificationOutboxService;
     }
 
     @Transactional(noRollbackFor = InvalidClaimTransitionException.class)
@@ -50,6 +53,9 @@ public class ClaimTransitionService {
         }
         ClaimCase before = queryService.get(tenantContext, claimId);
         String targetStatus = normalizeStatus(command.status());
+        if (before.status().equals(targetStatus)) {
+            return before;
+        }
         assertAllowed(tenantContext, before, targetStatus);
         jdbcTemplate.update("""
                 update claim_cases
@@ -61,7 +67,14 @@ public class ClaimTransitionService {
         auditWriter.write(AuditEvent.record(tenantContext.tenantId(), AuditEvent.Actor.apiKey(tenantContext.slug()),
                 "claim_case", after.id(), "claim.transitioned", ClaimAuditState.from(before),
                 ClaimAuditState.from(after), clock));
+        enqueueLifecycleNotification(tenantContext, after);
         return after;
+    }
+
+    private void enqueueLifecycleNotification(TenantContext tenantContext, ClaimCase after) {
+        if ("resolved".equals(after.status()) || "rejected".equals(after.status())) {
+            notificationOutboxService.enqueueClaimLifecycleEvent(tenantContext, "claim." + after.status(), after);
+        }
     }
 
     private void assertAllowed(TenantContext tenantContext, ClaimCase before, String targetStatus) {
