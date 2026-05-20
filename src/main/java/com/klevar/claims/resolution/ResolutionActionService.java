@@ -16,10 +16,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.klevar.claims.claim.ClaimCase;
 import com.klevar.claims.claim.ClaimQueryService;
 import com.klevar.claims.common.api.TenantResourceConflictException;
 import com.klevar.claims.common.api.TenantResourceNotFoundException;
 import com.klevar.claims.common.tenant.TenantContext;
+import com.klevar.claims.integration.DisputeWorkbenchService;
 import com.klevar.claims.workflow.WorkflowTriggerService;
 
 @Service
@@ -33,20 +35,23 @@ public class ResolutionActionService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final WorkflowTriggerService workflowTriggerService;
+    private final DisputeWorkbenchService disputeWorkbenchService;
 
     public ResolutionActionService(JdbcTemplate jdbcTemplate, ClaimQueryService claimQueryService,
-            ObjectMapper objectMapper, Clock clock, WorkflowTriggerService workflowTriggerService) {
+            ObjectMapper objectMapper, Clock clock, WorkflowTriggerService workflowTriggerService,
+            DisputeWorkbenchService disputeWorkbenchService) {
         this.jdbcTemplate = jdbcTemplate;
         this.claimQueryService = claimQueryService;
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.workflowTriggerService = workflowTriggerService;
+        this.disputeWorkbenchService = disputeWorkbenchService;
     }
 
     @Transactional
     public QueueResult queue(TenantContext tenantContext, UUID claimId, QueueCommand command) {
         requireTenant(tenantContext);
-        claimQueryService.get(tenantContext, claimId);
+        ClaimCase claim = claimQueryService.get(tenantContext, claimId);
         String actionType = normalizeType(command.actionType());
         String key = requireText(command.idempotencyKey(), "idempotencyKey");
         String payload = json(command.payload());
@@ -66,6 +71,7 @@ public class ResolutionActionService {
         }
         ResolutionAction action = get(tenantContext, ids.get(0));
         workflowTriggerService.queueResolutionAction(tenantContext, action);
+        disputeWorkbenchService.createDisputedClaimException(tenantContext, claim, action);
         return new QueueResult(action, true);
     }
 

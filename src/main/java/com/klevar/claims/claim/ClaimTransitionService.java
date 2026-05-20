@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.klevar.claims.common.audit.AuditEvent;
 import com.klevar.claims.common.audit.AuditWriter;
 import com.klevar.claims.common.tenant.TenantContext;
+import com.klevar.claims.integration.DisputeWorkbenchService;
 import com.klevar.claims.notification.NotificationOutboxService;
 
 @Service
@@ -36,14 +37,17 @@ public class ClaimTransitionService {
     private final AuditWriter auditWriter;
     private final ClaimQueryService queryService;
     private final NotificationOutboxService notificationOutboxService;
+    private final DisputeWorkbenchService disputeWorkbenchService;
 
     public ClaimTransitionService(JdbcTemplate jdbcTemplate, Clock clock, AuditWriter auditWriter,
-            ClaimQueryService queryService, NotificationOutboxService notificationOutboxService) {
+            ClaimQueryService queryService, NotificationOutboxService notificationOutboxService,
+            DisputeWorkbenchService disputeWorkbenchService) {
         this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
         this.auditWriter = auditWriter;
         this.queryService = queryService;
         this.notificationOutboxService = notificationOutboxService;
+        this.disputeWorkbenchService = disputeWorkbenchService;
     }
 
     @Transactional(noRollbackFor = InvalidClaimTransitionException.class)
@@ -68,7 +72,14 @@ public class ClaimTransitionService {
                 "claim_case", after.id(), "claim.transitioned", ClaimAuditState.from(before),
                 ClaimAuditState.from(after), clock));
         enqueueLifecycleNotification(tenantContext, after);
+        createDisputeExceptionIfNeeded(tenantContext, after);
         return after;
+    }
+
+    private void createDisputeExceptionIfNeeded(TenantContext tenantContext, ClaimCase after) {
+        if ("rejected".equals(after.status())) {
+            disputeWorkbenchService.createRejectedClaimException(tenantContext, after);
+        }
     }
 
     private void enqueueLifecycleNotification(TenantContext tenantContext, ClaimCase after) {

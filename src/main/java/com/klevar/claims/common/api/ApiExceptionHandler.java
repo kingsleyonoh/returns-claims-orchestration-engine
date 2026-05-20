@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 
+import com.klevar.claims.integration.DisputeWorkbenchException;
 import com.klevar.claims.tenant.TenantAuthenticationException;
 import com.klevar.claims.tenant.TenantAuthorizationException;
 import com.klevar.claims.tenant.TenantRegistrationConflictException;
@@ -117,6 +118,13 @@ public class ApiExceptionHandler {
             TenantResourceNotFoundException exception,
             WebRequest request) {
         return error(HttpStatus.NOT_FOUND, "TENANT_RESOURCE_NOT_FOUND", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(DisputeWorkbenchException.class)
+    public ResponseEntity<ApiErrorResponse> handleDisputeWorkbench(
+            DisputeWorkbenchException exception,
+            WebRequest request) {
+        return error(HttpStatus.BAD_GATEWAY, "DISPUTE_WORKBENCH_FAILED", exception.getMessage(), request);
     }
 
     private ResponseEntity<ApiErrorResponse> badRequest(

@@ -60,6 +60,24 @@ public class DeliveryBackfillJob {
         return processed == null ? 0 : processed;
     }
 
+    public int runOnce(TenantContext tenant) {
+        if (tenant == null) {
+            throw new IllegalArgumentException("tenant is required");
+        }
+        if (!Boolean.TRUE.equals(properties.enabled())) {
+            return 0;
+        }
+        Integer processed = transactionTemplate.execute(status -> {
+            if (!lockManager.tryAcquireTransactionLock(LOCK_NAME)) {
+                return 0;
+            }
+            return tenantService.enabledTenant(tenant.tenantId(), INTEGRATION_NAME)
+                    .map(this::backfillTenant)
+                    .orElse(0);
+        });
+        return processed == null ? 0 : processed;
+    }
+
     private int backfillTenant(TenantContext tenant) {
         String lastCursor = cursorRepository.lastMessageId(
                 tenant.tenantId(), SOURCE_NAME, properties.consumerGroup()).orElse(null);
