@@ -1,8 +1,12 @@
 package com.klevar.claims.export;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -149,6 +153,97 @@ class CarrierExportApiIntegrationTest extends ApiIntegrationTestSupport {
         JsonNode export = objectMapper.readTree(response);
         String csv = Files.readString(exportPath(tenant.tenantId(), UUID.fromString(export.get("id").asText())));
         assertThat(csv).contains("'=EXP-FORMULA").contains("\"'+SUM(1,1)\"");
+    }
+
+    @Test
+    void downloadsGeneratedExportAndUpdatesSubmissionStatusForTenant() throws Exception {
+        TenantRegistrationResult tenant = registerTenant("carrier-export-download");
+        UUID claimId = createClaimWithEvidenceAndTimeline(tenant.apiKey(), "EXP-DOWNLOAD-1");
+        String exportBody = mockMvc.perform(post("/api/claims/{id}/exports", claimId)
+                        .header("X-API-Key", tenant.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"format":"csv"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID exportId = UUID.fromString(objectMapper.readTree(exportBody).get("id").asText());
+
+        mockMvc.perform(get("/api/exports/{id}/download", exportId).header("X-API-Key", tenant.apiKey()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", containsString("attachment")))
+                .andExpect(header().string("Content-Disposition", containsString(exportId + ".csv")))
+                .andExpect(content().contentTypeCompatibleWith("text/csv"))
+                .andExpect(content().string(containsString("Generate export")))
+                .andExpect(content().string(containsString("EXP-DOWNLOAD-1")));
+
+        mockMvc.perform(patch("/api/exports/{id}/status", exportId)
+                        .header("X-API-Key", tenant.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"submitted"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("submitted"))
+                .andExpect(jsonPath("$.submittedAt").isNotEmpty())
+                .andExpect(jsonPath("$.failureReason").doesNotExist());
+
+        mockMvc.perform(get("/api/claims/{id}/exports", claimId).header("X-API-Key", tenant.apiKey()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.exports[0].status").value("submitted"))
+                .andExpect(jsonPath("$.exports[0].submittedAt").isNotEmpty());
+
+        mockMvc.perform(patch("/api/exports/{id}/status", exportId)
+                        .header("X-API-Key", tenant.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"failed","failureReason":"Carrier portal rejected the packet"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("failed"))
+                .andExpect(jsonPath("$.failureReason").value("Carrier portal rejected the packet"));
+    }
+
+    @Test
+    void rejectsInvalidExportStatusAndCrossTenantDownload() throws Exception {
+        TenantRegistrationResult tenantA = registerTenant("carrier-export-status-a");
+        TenantRegistrationResult tenantB = registerTenant("carrier-export-status-b");
+        UUID claimA = createClaimWithEvidenceAndTimeline(tenantA.apiKey(), "EXP-STATUS-A");
+        String exportBody = mockMvc.perform(post("/api/claims/{id}/exports", claimA)
+                        .header("X-API-Key", tenantA.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"format":"json"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID exportId = UUID.fromString(objectMapper.readTree(exportBody).get("id").asText());
+
+        mockMvc.perform(get("/api/exports/{id}/download", exportId).header("X-API-Key", tenantB.apiKey()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TENANT_RESOURCE_NOT_FOUND"));
+
+        mockMvc.perform(patch("/api/exports/{id}/status", exportId)
+                        .header("X-API-Key", tenantA.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"queued"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        mockMvc.perform(patch("/api/exports/{id}/status", exportId)
+                        .header("X-API-Key", tenantB.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"submitted"}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("TENANT_RESOURCE_NOT_FOUND"));
+
+        mockMvc.perform(get("/api/exports/{id}/download", exportId))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     }
 
     @Test

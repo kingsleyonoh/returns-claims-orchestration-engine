@@ -25,7 +25,8 @@ test('manual claim intake form creates a shipment-backed claim', async ({ page }
   await page.getByLabel('Customer summary').fill('Browser-created manual claim');
   await page.getByRole('button', { name: 'Create claim' }).click();
 
-  await expect(page.getByText('Claim intake complete')).toBeVisible();
-  await expect(page.getByText('Browser-created manual claim')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Claim Detail' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Claim Summary' })).toBeVisible();
+  await expect(page.getByText('Browser-created manual claim', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/claims\/[0-9a-f-]+/);
 });

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,7 +14,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 
 import com.klevar.claims.claim.ClaimCase;
@@ -39,6 +42,9 @@ class ClaimsQueueAndShipmentDetailUiIntegrationTest extends ApiIntegrationTestSu
 
     @Autowired
     private TenantUserService tenantUserService;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @Test
     void claimsQueueFiltersDenseTenantScopedRowsAndOffersSavedKeyboardTriage() throws Exception {
@@ -99,6 +105,42 @@ class ClaimsQueueAndShipmentDetailUiIntegrationTest extends ApiIntegrationTestSu
     }
 
     @Test
+    void claimDetailShowsSummaryClassificationAndCombinedTimelineForSessionTenant() throws Exception {
+        TenantRegistrationResult tenantA = registerTenant("claim-detail-a");
+        TenantRegistrationResult tenantB = registerTenant("claim-detail-b");
+        UUID claimId = createClaimDetailFixture(tenantA.apiKey(), "CLAIM-DETAIL-A",
+                "Returned parcel is damaged", "Tenant A visible evidence");
+        createClaimDetailFixture(tenantB.apiKey(), "CLAIM-DETAIL-B", "Tenant B hidden summary",
+                "Tenant B hidden evidence");
+
+        mockMvc.perform(get("/claims/" + claimId).session(sessionFor(tenantA)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Claim Summary")))
+                .andExpect(content().string(containsString("Returned parcel is damaged")))
+                .andExpect(content().string(containsString("Classification")))
+                .andExpect(content().string(containsString("returned damaged")))
+                .andExpect(content().string(containsString("Combined Timeline")))
+                .andExpect(content().string(containsString("shipment_event")))
+                .andExpect(content().string(containsString("evidence")))
+                .andExpect(content().string(containsString("resolution_action")))
+                .andExpect(content().string(containsString("carrier_export")))
+                .andExpect(content().string(containsString("Tenant A visible evidence")))
+                .andExpect(content().string(not(containsString("Tenant B hidden summary"))))
+                .andExpect(content().string(not(containsString("Tenant B hidden evidence"))));
+    }
+
+    @Test
+    void claimDetailRejectsCrossTenantClaimAccess() throws Exception {
+        TenantRegistrationResult tenantA = registerTenant("claim-detail-owner");
+        TenantRegistrationResult tenantB = registerTenant("claim-detail-intruder");
+        UUID claimId = createClaimDetailFixture(tenantA.apiKey(), "CLAIM-HIDDEN", "Hidden claim detail",
+                "Hidden evidence detail");
+
+        mockMvc.perform(get("/claims/" + claimId).session(sessionFor(tenantB)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void shipmentDetailShowsTenantScopedEventTimelineAndLinkedClaims() throws Exception {
         TenantRegistrationResult tenantA = registerTenant("shipment-detail-a");
         TenantRegistrationResult tenantB = registerTenant("shipment-detail-b");
@@ -149,6 +191,57 @@ class ClaimsQueueAndShipmentDetailUiIntegrationTest extends ApiIntegrationTestSu
             UUID ownerId, Instant deadline, String summary) {
         return claimCreateService.create(context, new ClaimCreateService.CreateClaimCommand(shipmentId, caseType,
                 priority, ownerId, deadline, null, BigDecimal.TEN, null, null, "GBP", summary, "{}"));
+    }
+
+    private UUID createClaimDetailFixture(String apiKey, String trackingNumber, String summary,
+            String evidenceTitle) throws Exception {
+        String shipmentBody = mockMvc.perform(post("/api/shipments")
+                        .header("X-API-Key", apiKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"carrier":"dhl","trackingNumber":"%s","currentStatus":"returned"}
+                                """.formatted(trackingNumber)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String shipmentId = objectMapper.readTree(shipmentBody).get("id").asText();
+        mockMvc.perform(post("/api/shipments/{id}/events", shipmentId)
+                        .header("X-API-Key", apiKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sourceEventId":"%s-event","status":"returned","occurredAt":"2026-05-19T10:15:30Z"}
+                                """.formatted(trackingNumber)))
+                .andExpect(status().isCreated());
+        String claimBody = mockMvc.perform(post("/api/claims")
+                        .header("X-API-Key", apiKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"shipmentId":"%s","caseType":"return_request","summary":"%s","priority":"high","classification":{"reason":"returned damaged","carrierCode":"DHL-RET"}}
+                                """.formatted(shipmentId, summary)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID claimId = UUID.fromString(objectMapper.readTree(claimBody).get("id").asText());
+        mockMvc.perform(post("/api/claims/{id}/evidence", claimId)
+                        .header("X-API-Key", apiKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"evidenceType":"tracking_history","title":"%s"}
+                                """.formatted(evidenceTitle)))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/claims/{id}/actions", claimId)
+                        .header("X-API-Key", apiKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"actionType":"file_carrier_claim","idempotencyKey":"%s-action"}
+                                """.formatted(trackingNumber)))
+                .andExpect(status().isCreated());
+        mockMvc.perform(post("/api/claims/{id}/exports", claimId)
+                        .header("X-API-Key", apiKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"format":"json"}
+                                """))
+                .andExpect(status().isCreated());
+        return claimId;
     }
 
     private TenantContext context(TenantRegistrationResult tenant) {

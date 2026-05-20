@@ -1,12 +1,16 @@
 package com.klevar.claims.ui;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,6 +24,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.klevar.claims.claim.ClaimCase;
 import com.klevar.claims.claim.ClaimCreateService;
 import com.klevar.claims.claim.ClaimQueryService;
+import com.klevar.claims.claim.ClaimTimelineService;
 import com.klevar.claims.common.tenant.TenantContext;
 import com.klevar.claims.shipment.ShipmentManualCreateService;
 import com.klevar.claims.shipment.ShipmentQueryService;
@@ -44,17 +49,22 @@ public class ClaimsUiController {
     private final ShipmentManualCreateService shipmentCreateService;
     private final ClaimCreateService claimCreateService;
     private final ClaimQueryService claimQueryService;
+    private final ClaimTimelineService timelineService;
     private final TenantUserService tenantUserService;
+    private final ObjectMapper objectMapper;
 
     public ClaimsUiController(SessionTenantContextResolver resolver, ShipmentQueryService shipmentQueryService,
             ShipmentManualCreateService shipmentCreateService, ClaimCreateService claimCreateService,
-            ClaimQueryService claimQueryService, TenantUserService tenantUserService) {
+            ClaimQueryService claimQueryService, ClaimTimelineService timelineService,
+            TenantUserService tenantUserService, ObjectMapper objectMapper) {
         this.resolver = resolver;
         this.shipmentQueryService = shipmentQueryService;
         this.shipmentCreateService = shipmentCreateService;
         this.claimCreateService = claimCreateService;
         this.claimQueryService = claimQueryService;
+        this.timelineService = timelineService;
         this.tenantUserService = tenantUserService;
+        this.objectMapper = objectMapper;
     }
 
     @GetMapping
@@ -103,7 +113,11 @@ public class ClaimsUiController {
 
     @GetMapping("/{id}")
     public String claimDetail(@PathVariable UUID id, HttpServletRequest request, Model model) {
-        model.addAttribute("claim", claimQueryService.get(resolver.resolve(request), id));
+        TenantContext tenantContext = resolver.resolve(request);
+        ClaimCase claim = claimQueryService.get(tenantContext, id);
+        model.addAttribute("claim", claim);
+        model.addAttribute("classificationFields", classificationFields(claim.classification()));
+        model.addAttribute("timelineEvents", timelineService.timeline(tenantContext, id));
         return "claims/detail";
     }
 
@@ -135,6 +149,25 @@ public class ClaimsUiController {
                 .toList());
     }
 
+    private List<ClassificationField> classificationFields(String classification) {
+        try {
+            JsonNode node = objectMapper.readTree(classification == null || classification.isBlank()
+                    ? "{}" : classification);
+            if (!node.isObject()) {
+                return List.of();
+            }
+            List<ClassificationField> fields = new ArrayList<>();
+            Iterator<String> names = node.fieldNames();
+            while (names.hasNext()) {
+                String name = names.next();
+                fields.add(new ClassificationField(name, node.get(name).asText()));
+            }
+            return fields;
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
     private void addIntakeModel(HttpServletRequest request, Model model, ClaimIntakeForm form, String error) {
         TenantContext tenantContext = resolver.resolve(request);
         model.addAttribute("claimForm", form);
@@ -164,6 +197,9 @@ public class ClaimsUiController {
 
     private static String stripNullable(String value) {
         return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    public record ClassificationField(String name, String value) {
     }
 
     public record ClaimIntakeForm(String carrier, String trackingNumber, String orderReference, String caseType,

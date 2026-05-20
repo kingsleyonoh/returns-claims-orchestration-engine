@@ -3,8 +3,6 @@ package com.klevar.claims.export;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -31,16 +29,18 @@ public class CarrierExportService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ClaimQueryService claimQueryService;
+    private final CarrierExportRepository repository;
     private final CarrierExportCsvBuilder csvBuilder;
     private final StoragePathResolver storagePathResolver;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public CarrierExportService(JdbcTemplate jdbcTemplate, ClaimQueryService claimQueryService,
-            CarrierExportCsvBuilder csvBuilder, StoragePathResolver storagePathResolver,
-            ObjectMapper objectMapper, Clock clock) {
+            CarrierExportRepository repository, CarrierExportCsvBuilder csvBuilder,
+            StoragePathResolver storagePathResolver, ObjectMapper objectMapper, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.claimQueryService = claimQueryService;
+        this.repository = repository;
         this.csvBuilder = csvBuilder;
         this.storagePathResolver = storagePathResolver;
         this.objectMapper = objectMapper;
@@ -54,10 +54,11 @@ public class CarrierExportService {
         ClaimCase claim = claimQueryService.get(tenantContext, claimId);
         JsonNode snapshot = buildSnapshot(tenantContext, claim);
         String snapshotText = snapshot.toString();
-        UUID exportId = insertQueued(tenantContext, claim.id(), snapshot.path("carrier").asText(), format, snapshotText);
+        UUID exportId = repository.insertQueued(tenantContext, claim.id(), snapshot.path("carrier").asText(),
+                format, snapshotText, Instant.now(clock));
         try {
             Path path = writePacket(tenantContext.tenantId(), exportId, format, snapshot);
-            markGenerated(tenantContext, exportId, path);
+            repository.markGenerated(tenantContext, exportId, path.toString(), Instant.now(clock));
         } catch (IOException | RuntimeException ex) {
             markFailed(tenantContext, exportId, "Could not write export packet: " + safeMessage(ex));
         }
@@ -67,24 +68,12 @@ public class CarrierExportService {
     public List<CarrierExport> listForClaim(TenantContext tenantContext, UUID claimId) {
         requireTenant(tenantContext);
         claimQueryService.get(tenantContext, claimId);
-        return jdbcTemplate.query(sql() + " where tenant_id = ? and case_id = ? order by created_at asc",
-                (rs, rowNum) -> map(rs), tenantContext.tenantId(), claimId);
+        return repository.listForClaim(tenantContext, claimId);
     }
 
     CarrierExport get(TenantContext tenantContext, UUID exportId) {
-        return jdbcTemplate.query(sql() + " where tenant_id = ? and id = ?", (rs, rowNum) -> map(rs),
-                tenantContext.tenantId(), exportId).stream().findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Carrier export was not found for tenant"));
-    }
-
-    private UUID insertQueued(TenantContext tenantContext, UUID claimId, String carrier, String format, String snapshot) {
-        Instant now = Instant.now(clock);
-        return jdbcTemplate.queryForObject("""
-                insert into carrier_exports (
-                    tenant_id, case_id, carrier, format, status, payload_snapshot, created_at, updated_at
-                ) values (?, ?, ?, ?, 'queued', ?::jsonb, ?, ?) returning id
-                """, UUID.class, tenantContext.tenantId(), claimId, carrier, format, snapshot,
-                Timestamp.from(now), Timestamp.from(now));
+        requireTenant(tenantContext);
+        return repository.get(tenantContext, exportId);
     }
 
     private Path writePacket(UUID tenantId, UUID exportId, String format, JsonNode snapshot) throws IOException {
@@ -97,21 +86,40 @@ public class CarrierExportService {
         return path;
     }
 
-    private void markGenerated(TenantContext tenantContext, UUID exportId, Path path) {
-        jdbcTemplate.update("""
-                update carrier_exports
-                set status='generated', file_path=?, failure_reason=null, updated_at=?
-                where tenant_id=? and id=? and status='queued'
-                """, path.toString(), now(), tenantContext.tenantId(), exportId);
-    }
-
     public void markFailed(TenantContext tenantContext, UUID exportId, String failureReason) {
         requireTenant(tenantContext);
-        jdbcTemplate.update("""
-                update carrier_exports
-                set status='failed', failure_reason=?, file_path=null, updated_at=?
-                where tenant_id=? and id=? and status in ('queued', 'generated')
-                """, truncate(failureReason), now(), tenantContext.tenantId(), exportId);
+        repository.markFailed(tenantContext, exportId, truncate(failureReason), Instant.now(clock));
+    }
+
+    public CarrierExport updateStatus(TenantContext tenantContext, UUID exportId, UpdateStatusCommand command) {
+        requireTenant(tenantContext);
+        CarrierExport export = get(tenantContext, exportId);
+        String status = command.status().toLowerCase(Locale.ROOT).strip();
+        int updated = switch (status) {
+            case "submitted" -> repository.markSubmitted(tenantContext, export.id(), Instant.now(clock));
+            case "failed" -> repository.markFailed(tenantContext, export.id(), truncate(command.failureReason()),
+                    Instant.now(clock));
+            case "canceled" -> repository.markCanceled(tenantContext, export.id(), Instant.now(clock));
+            default -> throw new IllegalArgumentException("Unsupported carrier export status");
+        };
+        if (updated != 1) {
+            throw new IllegalArgumentException("Carrier export cannot transition from " + export.status()
+                    + " to " + status);
+        }
+        return get(tenantContext, exportId);
+    }
+
+    public ExportDownload download(TenantContext tenantContext, UUID exportId) throws IOException {
+        CarrierExport export = get(tenantContext, exportId);
+        if (export.filePath() == null || export.filePath().isBlank()) {
+            throw new IllegalArgumentException("Export packet is not available for download");
+        }
+        Path path = Path.of(export.filePath()).toAbsolutePath().normalize();
+        if (!Files.isRegularFile(path)) {
+            throw new IllegalArgumentException("Export packet file is missing");
+        }
+        String mediaType = "csv".equals(export.format()) ? "text/csv" : "application/json";
+        return new ExportDownload(export.id() + "." + export.format(), mediaType, Files.readAllBytes(path));
     }
 
     private JsonNode buildSnapshot(TenantContext tenantContext, ClaimCase claim) {
@@ -233,22 +241,6 @@ public class CarrierExportService {
         }
     }
 
-    private static CarrierExport map(ResultSet rs) throws SQLException {
-        return new CarrierExport(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class),
-                rs.getObject("case_id", UUID.class), rs.getString("carrier"), rs.getString("format"),
-                rs.getString("status"), rs.getString("file_path"), rs.getString("payload_snapshot"),
-                instant(rs, "submitted_at"), rs.getString("failure_reason"), instant(rs, "created_at"),
-                instant(rs, "updated_at"));
-    }
-
-    private static String sql() {
-        return """
-                select id, tenant_id, case_id, carrier, format, status, file_path,
-                       payload_snapshot::text, submitted_at, failure_reason, created_at, updated_at
-                from carrier_exports
-                """;
-    }
-
     private static String normalizeFormat(String value) {
         if (value == null || value.isBlank()) {
             return "csv";
@@ -260,20 +252,12 @@ public class CarrierExportService {
         return format;
     }
 
-    private Timestamp now() {
-        return Timestamp.from(Instant.now(clock));
-    }
-
     private static void putAmount(ObjectNode node, String name, java.math.BigDecimal value) {
         if (value == null) {
             node.putNull(name);
         } else {
             node.put(name, value);
         }
-    }
-
-    private static Instant instant(ResultSet rs, String column) throws SQLException {
-        return rs.getTimestamp(column) == null ? null : rs.getTimestamp(column).toInstant();
     }
 
     private static String truncate(String reason) {
@@ -289,6 +273,12 @@ public class CarrierExportService {
         if (tenantContext == null) {
             throw new IllegalArgumentException("tenantContext is required");
         }
+    }
+
+    public record UpdateStatusCommand(String status, String failureReason) {
+    }
+
+    public record ExportDownload(String fileName, String mediaType, byte[] content) {
     }
 
     private record ShipmentSnapshot(UUID id, String carrier, String trackingNumber,

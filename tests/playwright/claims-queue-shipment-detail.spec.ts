@@ -23,7 +23,8 @@ async function registerAndCreateClaim(page) {
   await page.locator('select[name="ownerUserId"]').selectOption({ index: 1 });
   await page.getByLabel('Customer summary').fill(`Queue triage summary ${id}`);
   await page.getByRole('button', { name: 'Create claim' }).click();
-  await expect(page.getByText('Claim intake complete')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Claim Detail' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Claim Summary' })).toBeVisible();
   return id;
 }
 
@@ -41,7 +42,8 @@ test('claims queue saves filters and supports keyboard triage navigation', async
 
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Claim intake complete')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Claim Detail' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Combined Timeline' })).toBeVisible();
   await expect(page).toHaveURL(/\/claims\/[0-9a-f-]+/);
 });
 
