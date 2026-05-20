@@ -1,7 +1,5 @@
 package com.klevar.claims.ui;
 
-import java.util.List;
-
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.stereotype.Controller;
@@ -42,13 +40,6 @@ public class TenantSettingsUiController {
     public String settings(HttpServletRequest request, Model model) {
         addSettingsModel(request, model, null);
         return "settings/index";
-    }
-
-    @GetMapping("/integrations")
-    public String integrations(HttpServletRequest request, Model model) {
-        resolver.resolve(request);
-        model.addAttribute("integrations", IntegrationOption.defaults());
-        return "settings/integrations";
     }
 
     @PostMapping("/profile")
@@ -95,13 +86,4 @@ public class TenantSettingsUiController {
         }
     }
 
-    public record IntegrationOption(String name, String description) {
-        static List<IntegrationOption> defaults() {
-            return List.of(
-                    new IntegrationOption("Delivery Gateway", "Tracking ingestion is disabled by default."),
-                    new IntegrationOption("Notification Hub", "Claim lifecycle notifications are disabled by default."),
-                    new IntegrationOption("Workflow Engine", "Escalation playbooks are disabled by default."),
-                    new IntegrationOption("Dispute Workbench", "Dispute exceptions are disabled by default."));
-        }
-    }
 }

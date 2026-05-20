@@ -12,6 +12,7 @@
 - Required fields use native controls and server-side validation errors.
 - Responsive layouts collapse to one column on mobile and use horizontal overflow for dense tables.
 - Claim Detail uses a primary summary card, secondary classification panel, responsive evidence/action/export work cards, and full-width combined timeline so agents can scan status, tags, required work, and activity without losing context.
+- Integration Settings uses two-column responsive integration cards with visible tenant/runtime status, server-rendered toggle/configuration forms, separate connection-test actions, and a policy threshold editor that collapses cleanly to one column on mobile.
 
 ## Accessibility checklist
 - Pages include semantic headings and a global skip link from the base layout.
