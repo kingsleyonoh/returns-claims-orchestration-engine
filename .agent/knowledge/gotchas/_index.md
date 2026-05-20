@@ -9,6 +9,7 @@
 | `2026-05-18-compose-host-port-collisions.md` | Docker Compose local PostgreSQL/Redis should use configurable host ports to avoid collisions with developer-installed services. |
 | `2026-05-18-gradlew-crlf-docker-build.md` | Normalize `gradlew` in Linux Docker build stages when Windows CRLF line endings are present. |
 | `2026-05-18-spring-multiple-constructors-autowired.md` | Spring components with multiple constructors need an explicit injection constructor. |
+| `2026-05-20-restclient-wiremock-http2-reset.md` | Use `SimpleClientHttpRequestFactory` for WireMock-tested Spring `RestClient` POST connectors to avoid HTTP/2 reset errors. |
 | `EXAMPLE.md` | Template showing the expected shape — delete once a real gotcha exists. |
 
 ## How to add a new gotcha

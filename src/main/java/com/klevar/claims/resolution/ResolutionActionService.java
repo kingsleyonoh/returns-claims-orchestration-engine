@@ -20,6 +20,7 @@ import com.klevar.claims.claim.ClaimQueryService;
 import com.klevar.claims.common.api.TenantResourceConflictException;
 import com.klevar.claims.common.api.TenantResourceNotFoundException;
 import com.klevar.claims.common.tenant.TenantContext;
+import com.klevar.claims.workflow.WorkflowTriggerService;
 
 @Service
 public class ResolutionActionService {
@@ -31,13 +32,15 @@ public class ResolutionActionService {
     private final ClaimQueryService claimQueryService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final WorkflowTriggerService workflowTriggerService;
 
     public ResolutionActionService(JdbcTemplate jdbcTemplate, ClaimQueryService claimQueryService,
-            ObjectMapper objectMapper, Clock clock) {
+            ObjectMapper objectMapper, Clock clock, WorkflowTriggerService workflowTriggerService) {
         this.jdbcTemplate = jdbcTemplate;
         this.claimQueryService = claimQueryService;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.workflowTriggerService = workflowTriggerService;
     }
 
     @Transactional
@@ -61,7 +64,9 @@ public class ResolutionActionService {
             verifyIdempotentReplay(existing, claimId, actionType);
             return new QueueResult(existing, false);
         }
-        return new QueueResult(get(tenantContext, ids.get(0)), true);
+        ResolutionAction action = get(tenantContext, ids.get(0));
+        workflowTriggerService.queueResolutionAction(tenantContext, action);
+        return new QueueResult(action, true);
     }
 
     public List<ResolutionAction> listForClaim(TenantContext tenantContext, UUID claimId) {
