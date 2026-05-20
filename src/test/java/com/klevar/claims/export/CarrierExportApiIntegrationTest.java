@@ -67,6 +67,71 @@ class CarrierExportApiIntegrationTest extends ApiIntegrationTestSupport {
     }
 
     @Test
+    void generatesCarrierJsonExportWithSnapshotDataForTenant() throws Exception {
+        TenantRegistrationResult tenant = registerTenant("carrier-export-json");
+        UUID claimId = createClaimWithEvidenceAndTimeline(tenant.apiKey(), "EXP-JSON-1");
+
+        String response = mockMvc.perform(post("/api/claims/{id}/exports", claimId)
+                        .header("X-API-Key", tenant.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"format":"json"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.format").value("json"))
+                .andExpect(jsonPath("$.status").value("generated"))
+                .andExpect(jsonPath("$.payloadSnapshot.claim.claimNumber").isNotEmpty())
+                .andExpect(jsonPath("$.payloadSnapshot.shipment.timeline.length()").value(1))
+                .andExpect(jsonPath("$.payloadSnapshot.evidenceManifest[0].evidenceType").value("tracking_history"))
+                .andExpect(jsonPath("$.payloadSnapshot.tenantContact.contactEmail")
+                        .value("admin@carrier-export-json.example"))
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode export = objectMapper.readTree(response);
+        JsonNode jsonFile = objectMapper.readTree(Files.readString(
+                exportPath(tenant.tenantId(), UUID.fromString(export.get("id").asText()))));
+        assertThat(jsonFile.path("claim").path("summary").asText()).isEqualTo("Generate export");
+        assertThat(jsonFile.path("shipment").path("trackingNumber").asText()).isEqualTo("EXP-JSON-1");
+        assertThat(jsonFile.path("tenantContact").path("displayName").asText())
+                .isEqualTo("Sample carrier-export-json");
+    }
+
+    @Test
+    void recordsFailedCarrierExportWhenPacketCannotBeWritten() throws Exception {
+        TenantRegistrationResult tenant = registerTenant("carrier-export-failure");
+        UUID claimId = createClaimWithEvidenceAndTimeline(tenant.apiKey(), "EXP-FAIL-1");
+        Path exportsDirectory = Path.of("./var/storage").toAbsolutePath().normalize()
+                .resolve("tenants")
+                .resolve(tenant.tenantId().toString())
+                .resolve("exports");
+        Files.createDirectories(exportsDirectory.getParent());
+        Files.writeString(exportsDirectory, "not a directory");
+
+        String response = mockMvc.perform(post("/api/claims/{id}/exports", claimId)
+                        .header("X-API-Key", tenant.apiKey())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"format":"json"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.format").value("json"))
+                .andExpect(jsonPath("$.status").value("failed"))
+                .andExpect(jsonPath("$.failureReason").isNotEmpty())
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode export = objectMapper.readTree(response);
+        String storedStatus = jdbcTemplate.queryForObject(
+                "select status from carrier_exports where tenant_id=? and id=?", String.class,
+                tenant.tenantId(), UUID.fromString(export.get("id").asText()));
+        String failureReason = jdbcTemplate.queryForObject(
+                "select failure_reason from carrier_exports where tenant_id=? and id=?", String.class,
+                tenant.tenantId(), UUID.fromString(export.get("id").asText()));
+        assertThat(storedStatus).isEqualTo("failed");
+        assertThat(failureReason).contains("export packet");
+        Files.deleteIfExists(exportsDirectory);
+    }
+
+    @Test
     void carrierCsvNeutralizesSpreadsheetFormulaCells() throws Exception {
         TenantRegistrationResult tenant = registerTenant("carrier-export-formula");
         UUID claimId = createClaimWithEvidenceAndTimeline(tenant.apiKey(), "=EXP-FORMULA", "+SUM(1,1)");

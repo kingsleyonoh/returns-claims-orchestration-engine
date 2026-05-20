@@ -62,7 +62,7 @@ public class CarrierExportApiController {
         }
     }
 
-    public record GenerateExportRequest(@Pattern(regexp = "(?i)csv") String format) {
+    public record GenerateExportRequest(@Pattern(regexp = "(?i)csv|json") String format) {
     }
 
     public record ClaimExportsResponse(UUID claimId, List<CarrierExportResponse> exports) {
