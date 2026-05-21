@@ -56,6 +56,37 @@ class CarrierExportRepository {
                 """, path, Timestamp.from(now), tenantContext.tenantId(), exportId);
     }
 
+    int markPacketBuilt(TenantContext tenantContext, UUID exportId, String snapshot, Instant now) {
+        return jdbcTemplate.update("""
+                update carrier_exports
+                set payload_snapshot=?::jsonb, updated_at=?
+                where tenant_id=? and id=? and status='queued' and payload_snapshot = '{}'::jsonb
+                """, snapshot, Timestamp.from(now), tenantContext.tenantId(), exportId);
+    }
+
+    List<QueuedCarrierExport> queuedWithoutSnapshot(int limit) {
+        return queued("and e.payload_snapshot = '{}'::jsonb", limit);
+    }
+
+    List<QueuedCarrierExport> queuedWithSnapshot(int limit) {
+        return queued("and e.payload_snapshot <> '{}'::jsonb", limit);
+    }
+
+    private List<QueuedCarrierExport> queued(String snapshotPredicate, int limit) {
+        return jdbcTemplate.query("""
+                select e.id, e.tenant_id, t.slug, t.display_name, e.case_id, e.format, e.payload_snapshot::text
+                from carrier_exports e
+                join tenants t on t.id = e.tenant_id and t.is_active = true
+                where e.status = 'queued'
+                """ + snapshotPredicate + """
+                 order by e.created_at asc, e.id asc
+                limit ?
+                """, (rs, rowNum) -> new QueuedCarrierExport(
+                rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), rs.getString("slug"),
+                rs.getString("display_name"), rs.getObject("case_id", UUID.class), rs.getString("format"),
+                rs.getString("payload_snapshot")), limit);
+    }
+
     int markSubmitted(TenantContext tenantContext, UUID exportId, Instant now) {
         return jdbcTemplate.update("""
                 update carrier_exports
@@ -98,5 +129,13 @@ class CarrierExportRepository {
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
         return rs.getTimestamp(column) == null ? null : rs.getTimestamp(column).toInstant();
+    }
+
+    record QueuedCarrierExport(UUID id, UUID tenantId, String tenantSlug, String tenantDisplayName,
+            UUID claimId, String format, String payloadSnapshot) {
+
+        TenantContext tenantContext() {
+            return TenantContext.api(tenantId, tenantSlug, tenantDisplayName);
+        }
     }
 }

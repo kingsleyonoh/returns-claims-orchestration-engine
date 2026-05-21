@@ -36,24 +36,25 @@ public class NotificationOutboxService {
         this.clock = clock;
     }
 
-    public void enqueueClaimLifecycleEvent(TenantContext tenantContext, String eventType, ClaimCase claim) {
+    public boolean enqueueClaimLifecycleEvent(TenantContext tenantContext, String eventType, ClaimCase claim) {
         if (!Boolean.TRUE.equals(properties.enabled())) {
-            return;
+            return false;
         }
         if (tenantContext == null) {
             throw new IllegalArgumentException("tenantContext is required");
         }
         if (tenantService.enabledTenant(tenantContext.tenantId(), INTEGRATION_NAME).isEmpty()) {
-            return;
+            return false;
         }
         NotificationHubEventEnvelope envelope = mapper.map(eventType, claim);
         Instant now = Instant.now(clock);
-        jdbcTemplate.update("""
+        int inserted = jdbcTemplate.update("""
                 insert into notification_outbox (
                     tenant_id, event_type, event_id, payload, status, created_at, updated_at
                 ) values (?, ?, ?, ?::jsonb, 'pending', ?, ?)
                 on conflict (tenant_id, event_id) do nothing
                 """, tenantContext.tenantId(), envelope.eventType(), envelope.eventId(), envelope.payload().toString(),
                 Timestamp.from(now), Timestamp.from(now));
+        return inserted == 1;
     }
 }

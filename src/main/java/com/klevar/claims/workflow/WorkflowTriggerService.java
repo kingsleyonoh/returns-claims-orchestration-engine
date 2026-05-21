@@ -46,15 +46,15 @@ public class WorkflowTriggerService {
         insert(tenantContext.tenantId(), action.caseId(), "resolution_action", payloadFor(action));
     }
 
-    public void queueDeadlineEscalation(TenantContext tenantContext, UUID claimId, JsonNode payload) {
+    public boolean queueDeadlineEscalation(TenantContext tenantContext, UUID claimId, JsonNode payload) {
         requireTenant(tenantContext);
         if (claimId == null) {
             throw new IllegalArgumentException("claimId is required");
         }
         if (!workflowEnabledForTenant(tenantContext)) {
-            return;
+            return false;
         }
-        insert(tenantContext.tenantId(), claimId, "deadline_escalation", json(payload));
+        return insertIfAbsent(tenantContext.tenantId(), claimId, "deadline_escalation", json(payload)) == 1;
     }
 
     private boolean workflowEnabledForTenant(TenantContext tenantContext) {
@@ -69,6 +69,22 @@ public class WorkflowTriggerService {
                     tenant_id, case_id, trigger_type, status, payload, created_at, updated_at
                 ) values (?, ?, ?, 'pending', ?::jsonb, ?, ?)
                 """, tenantId, claimId, triggerType, payload, Timestamp.from(now), Timestamp.from(now));
+    }
+
+    private int insertIfAbsent(UUID tenantId, UUID claimId, String triggerType, String payload) {
+        Instant now = Instant.now(clock);
+        return jdbcTemplate.update("""
+                insert into workflow_triggers (
+                    tenant_id, case_id, trigger_type, status, payload, created_at, updated_at
+                )
+                select ?, ?, ?, 'pending', ?::jsonb, ?, ?
+                where not exists (
+                    select 1 from workflow_triggers
+                    where tenant_id=? and case_id=? and trigger_type=?
+                      and status in ('pending', 'triggered')
+                )
+                """, tenantId, claimId, triggerType, payload, Timestamp.from(now), Timestamp.from(now),
+                tenantId, claimId, triggerType);
     }
 
     private String payloadFor(ResolutionAction action) {
