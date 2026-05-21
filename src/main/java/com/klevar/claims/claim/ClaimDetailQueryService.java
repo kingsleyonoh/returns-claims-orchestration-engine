@@ -32,6 +32,8 @@ import com.klevar.claims.resolution.ResolutionAction;
 @Service
 public class ClaimDetailQueryService {
 
+    private static final int FIRST_PAINT_ROW_LIMIT = 75;
+
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final CarrierClaimPolicyRegistry policyRegistry;
@@ -56,17 +58,28 @@ public class ClaimDetailQueryService {
     }
 
     String detailSql() {
-        return sqlBuilder.build();
+        return sqlBuilder.build(FIRST_PAINT_ROW_LIMIT);
     }
 
     private ClaimDetail mapDetail(ResultSet rs) throws SQLException {
         ClaimCase claim = mapClaim(rs);
         List<EvidenceItem> evidenceItems = evidenceItems(rs.getString("evidence_items"));
+        List<String> evidenceTypes = evidenceTypes(rs.getString("evidence_types"));
         List<ResolutionAction> actions = actions(rs.getString("actions"));
         List<CarrierExport> exports = exports(rs.getString("exports"));
-        List<ClaimTimelineService.TimelineEvent> timeline = timeline(rs, evidenceItems, actions, exports);
-        return new ClaimDetail(claim, evidenceList(claim, rs.getString("carrier"), evidenceItems), actions, exports,
-                timeline);
+        List<ClaimTimelineService.TimelineEvent> auditEvents = timelineEvents(rs.getString("audit_events"));
+        List<ClaimTimelineService.TimelineEvent> timeline = firstPaintRows(
+                timeline(rs, auditEvents, evidenceItems, actions, exports));
+        int evidenceTotalCount = rs.getInt("evidence_total_count");
+        int actionsTotalCount = rs.getInt("actions_total_count");
+        int exportsTotalCount = rs.getInt("exports_total_count");
+        int auditTotalCount = rs.getInt("audit_total_count");
+        int shipmentEventsTotalCount = rs.getInt("shipment_events_total_count");
+        int timelineTotalCount = evidenceTotalCount + actionsTotalCount + exportsTotalCount
+                + auditTotalCount + shipmentEventsTotalCount;
+        return new ClaimDetail(claim, evidenceList(claim, rs.getString("carrier"), evidenceItems, evidenceTypes),
+                actions, exports, auditEvents, timeline, evidenceTotalCount, actionsTotalCount, exportsTotalCount,
+                auditTotalCount, timelineTotalCount);
     }
 
     private ClaimCase mapClaim(ResultSet rs) throws SQLException {
@@ -80,11 +93,11 @@ public class ClaimDetailQueryService {
                 instant(rs, "updated_at"));
     }
 
-    private EvidenceList evidenceList(ClaimCase claim, String carrier, List<EvidenceItem> items) {
+    private EvidenceList evidenceList(ClaimCase claim, String carrier, List<EvidenceItem> items,
+            List<String> evidenceTypes) {
         List<String> required = requiredEvidenceTypes(carrier, claim.caseType(), claim.classification());
         List<EvidenceChecklistItem> checklist = required.stream()
-                .map(type -> new EvidenceChecklistItem(type,
-                        items.stream().anyMatch(item -> type.equals(item.evidenceType()))))
+                .map(type -> new EvidenceChecklistItem(type, evidenceTypes.contains(type)))
                 .toList();
         long attached = checklist.stream().filter(EvidenceChecklistItem::attached).count();
         int score = required.isEmpty() ? 100 : (int) ((attached * 100) / required.size());
@@ -111,10 +124,11 @@ public class ClaimDetailQueryService {
         return values.stream().filter(value -> !value.isBlank()).toList();
     }
 
-    private List<ClaimTimelineService.TimelineEvent> timeline(ResultSet rs, List<EvidenceItem> evidenceItems,
+    private List<ClaimTimelineService.TimelineEvent> timeline(ResultSet rs,
+            List<ClaimTimelineService.TimelineEvent> auditEvents, List<EvidenceItem> evidenceItems,
             List<ResolutionAction> actions, List<CarrierExport> exports) throws SQLException {
         List<ClaimTimelineService.TimelineEvent> events = new ArrayList<>();
-        events.addAll(timelineEvents(rs.getString("audit_events")));
+        events.addAll(auditEvents);
         events.addAll(timelineEvents(rs.getString("shipment_events")));
         evidenceItems.forEach(item -> events.add(new ClaimTimelineService.TimelineEvent(item.id(), "evidence",
                 item.evidenceType(), item.capturedAt() == null ? item.createdAt() : item.capturedAt(),
@@ -153,6 +167,12 @@ public class ClaimDetailQueryService {
                 nullableText(node, "contentHash"), nullableInstant(node, "capturedAt"),
                 node.path("payload").toString(), instant(node.get("createdAt")), instant(node.get("updatedAt")))));
         return items;
+    }
+
+    private List<String> evidenceTypes(String json) {
+        List<String> types = new ArrayList<>();
+        readArray(json).forEach(node -> types.add(node.asText()));
+        return types;
     }
 
     private List<ResolutionAction> actions(String json) {
@@ -237,7 +257,13 @@ public class ClaimDetailQueryService {
         }
     }
 
+    private static <T> List<T> firstPaintRows(List<T> rows) {
+        return rows.size() <= FIRST_PAINT_ROW_LIMIT ? rows : rows.subList(0, FIRST_PAINT_ROW_LIMIT);
+    }
+
     public record ClaimDetail(ClaimCase claim, EvidenceList evidence, List<ResolutionAction> actions,
-            List<CarrierExport> exports, List<ClaimTimelineService.TimelineEvent> timelineEvents) {
+            List<CarrierExport> exports, List<ClaimTimelineService.TimelineEvent> auditEvents,
+            List<ClaimTimelineService.TimelineEvent> timelineEvents, int evidenceTotalCount,
+            int actionsTotalCount, int exportsTotalCount, int auditTotalCount, int timelineTotalCount) {
     }
 }

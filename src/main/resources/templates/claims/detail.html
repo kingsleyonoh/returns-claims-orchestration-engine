@@ -69,6 +69,7 @@
             <p th:if="${evidence.checklist.items.isEmpty()}" class="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-400">No policy checklist is required for this case type.</p>
             <div class="space-y-2">
                 <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400">Attached evidence</h3>
+                <p th:if="${evidenceTotalCount > #lists.size(evidence.items)}" class="rounded-xl border border-cyan-400/20 bg-cyan-400/10 p-3 text-sm text-cyan-100" th:text="'Showing first ' + ${#lists.size(evidence.items)} + ' of ' + ${evidenceTotalCount} + ' attached evidence items. Open the API or filtered exports for full history.'">Showing first 75 of 250 attached evidence items.</p>
                 <div th:each="item : ${evidence.items}" class="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm">
                     <p class="font-semibold text-white" th:text="${item.title}">Customer transcript</p>
                     <p class="mt-1 text-cyan-200" th:text="${item.evidenceType}">customer_message</p>
@@ -89,6 +90,7 @@
         <article class="rce-card space-y-4" aria-labelledby="action-heading">
             <h2 id="action-heading" class="text-2xl font-bold text-white">Action Queue</h2>
             <p class="text-sm text-slate-400">Resolution work queued with idempotency keys for safe retries.</p>
+            <p th:if="${actionsTotalCount > #lists.size(actions)}" class="rounded-xl border border-cyan-400/20 bg-cyan-400/10 p-3 text-sm text-cyan-100" th:text="'Showing first ' + ${#lists.size(actions)} + ' of ' + ${actionsTotalCount} + ' resolution actions. Use the API for the complete action history.'">Showing first 75 of 250 resolution actions.</p>
             <div th:each="action : ${actions}" class="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm">
                 <div class="flex items-center justify-between gap-3"><p class="font-semibold text-white" th:text="${action.actionType}">file_carrier_claim</p><span class="text-cyan-200" th:text="${action.status}">queued</span></div>
                 <p class="mt-1 text-slate-400" th:text="${action.idempotencyKey}">key</p>
@@ -107,6 +109,7 @@
     <div class="grid gap-6 xl:grid-cols-2">
         <article class="rce-card space-y-4" aria-labelledby="exports-heading">
             <div class="flex items-center justify-between gap-3"><h2 id="exports-heading" class="text-2xl font-bold text-white">Carrier Exports</h2><a class="text-sm font-semibold text-cyan-200 hover:text-cyan-100" href="/exports">Open Export Center</a></div>
+            <p th:if="${exportsTotalCount > #lists.size(exports)}" class="rounded-xl border border-cyan-400/20 bg-cyan-400/10 p-3 text-sm text-cyan-100" th:text="'Showing first ' + ${#lists.size(exports)} + ' of ' + ${exportsTotalCount} + ' carrier exports. Open Export Center for the complete packet list.'">Showing first 75 of 250 carrier exports.</p>
             <div th:each="export : ${exports}" class="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm">
                 <div class="flex flex-wrap items-center justify-between gap-3"><p class="font-semibold text-white" th:text="${export.format}">json</p><span class="text-cyan-200" th:text="${export.status}">generated</span></div>
                 <p class="mt-1 text-slate-400" th:text="${export.carrier}">dhl</p>
@@ -123,6 +126,7 @@
         <article class="rce-card space-y-4" aria-labelledby="audit-heading">
             <h2 id="audit-heading" class="text-2xl font-bold text-white">Audit Log</h2>
             <p class="text-sm text-slate-400">Tenant-scoped claim mutations and lifecycle records.</p>
+            <p th:if="${auditTotalCount > #lists.size(auditEvents)}" class="rounded-xl border border-cyan-400/20 bg-cyan-400/10 p-3 text-sm text-cyan-100" th:text="'Showing first ' + ${#lists.size(auditEvents)} + ' of ' + ${auditTotalCount} + ' audit entries. Use the audit viewer/API for complete case history.'">Showing first 75 of 250 audit entries.</p>
             <ol th:if="${!auditEvents.isEmpty()}" class="space-y-3" aria-label="Claim audit log">
                 <li th:each="event : ${auditEvents}" class="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm">
                     <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><p class="font-semibold text-white" th:text="${event.action}">claim_created</p><time class="text-slate-400" th:datetime="${event.occurredAt}" th:text="${event.occurredAt}">time</time></div>
@@ -134,7 +138,8 @@
     </div>
 
     <article class="rce-card space-y-4" aria-labelledby="combined-timeline-heading">
-        <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between"><div><h2 id="combined-timeline-heading" class="text-2xl font-bold text-white">Combined Timeline</h2><p class="text-sm text-slate-400">Shipment scans, evidence, actions, carrier exports, and audit history in one tenant-scoped stream.</p></div><span class="text-sm text-slate-500" th:text="${#lists.size(timelineEvents)} + ' events'">0 events</span></div>
+        <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between"><div><h2 id="combined-timeline-heading" class="text-2xl font-bold text-white">Combined Timeline</h2><p class="text-sm text-slate-400">Shipment scans, evidence, actions, carrier exports, and audit history in one tenant-scoped stream.</p></div><span class="text-sm text-slate-500" th:text="${timelineTotalCount} + ' events'">0 events</span></div>
+        <p th:if="${timelineTotalCount > #lists.size(timelineEvents)}" class="rounded-xl border border-cyan-400/20 bg-cyan-400/10 p-3 text-sm text-cyan-100" th:text="'Showing first ' + ${#lists.size(timelineEvents)} + ' of ' + ${timelineTotalCount} + ' activity events. Use the API for the complete combined timeline.'">Showing first 75 of 250 activity events.</p>
         <ol th:if="${!timelineEvents.isEmpty()}" class="space-y-3" aria-label="Claim activity timeline">
             <li th:each="event : ${timelineEvents}" class="rounded-2xl border border-slate-800 bg-slate-950 p-4"><div class="flex flex-col gap-2 md:flex-row md:items-start md:justify-between"><div><p class="text-xs font-semibold uppercase tracking-widest text-cyan-300" th:text="${event.type}">shipment_event</p><h3 class="mt-1 text-lg font-semibold text-white" th:text="${event.action}">returned</h3></div><time class="text-sm text-slate-400" th:datetime="${event.occurredAt}" th:text="${event.occurredAt}">2026-05-19T10:15:30Z</time></div><pre class="mt-3 overflow-x-auto rounded-xl border border-slate-900 bg-slate-950/80 p-3 text-xs text-slate-300" th:text="${event.payload}">{}</pre></li>
         </ol>

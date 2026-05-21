@@ -27,6 +27,7 @@ import com.klevar.claims.claim.ClaimDetailQueryService;
 import com.klevar.claims.claim.ClaimTimelineService;
 import com.klevar.claims.common.tenant.TenantContext;
 import com.klevar.claims.evidence.CreateEvidenceCommand;
+import com.klevar.claims.evidence.EvidenceList;
 import com.klevar.claims.evidence.EvidenceService;
 import com.klevar.claims.export.CarrierExportService;
 import com.klevar.claims.resolution.ResolutionActionService;
@@ -36,6 +37,7 @@ import com.klevar.claims.tenant.SessionTenantContextResolver;
 @RequestMapping("/claims/{id}")
 public class ClaimDetailUiController {
 
+    private static final int DETAIL_PANEL_FIRST_PAINT_LIMIT = 75;
     private static final List<String> ACTION_TYPES = List.of("refund", "reship", "reissue_label",
             "file_carrier_claim", "escalate_dispute", "close_no_action");
     private static final List<String> EXPORT_FORMATS = List.of("csv", "json");
@@ -113,14 +115,30 @@ public class ClaimDetailUiController {
         List<ClaimTimelineService.TimelineEvent> timeline = detail.timelineEvents();
         model.addAttribute("claim", claim);
         model.addAttribute("classificationFields", classificationFields(claim.classification()));
-        model.addAttribute("timelineEvents", timeline);
-        model.addAttribute("auditEvents", timeline.stream().filter(event -> "audit".equals(event.type())).toList());
-        model.addAttribute("evidence", detail.evidence());
-        model.addAttribute("actions", detail.actions());
-        model.addAttribute("exports", detail.exports());
+        model.addAttribute("timelineEvents", firstPaintRows(timeline));
+        model.addAttribute("timelineTotalCount", detail.timelineTotalCount());
+        model.addAttribute("auditEvents", firstPaintRows(detail.auditEvents()));
+        model.addAttribute("auditTotalCount", detail.auditTotalCount());
+        model.addAttribute("evidence", firstPaintEvidence(detail.evidence()));
+        model.addAttribute("evidenceTotalCount", detail.evidenceTotalCount());
+        model.addAttribute("actions", firstPaintRows(detail.actions()));
+        model.addAttribute("actionsTotalCount", detail.actionsTotalCount());
+        model.addAttribute("exports", firstPaintRows(detail.exports()));
+        model.addAttribute("exportsTotalCount", detail.exportsTotalCount());
         model.addAttribute("actionTypes", ACTION_TYPES);
         model.addAttribute("exportFormats", EXPORT_FORMATS);
         model.addAttribute("error", error);
+    }
+
+    private EvidenceList firstPaintEvidence(EvidenceList evidence) {
+        return new EvidenceList(evidence.claimId(), firstPaintRows(evidence.items()), evidence.checklist(),
+                evidence.completeness());
+    }
+
+    private static <T> List<T> firstPaintRows(List<T> rows) {
+        return rows.size() <= DETAIL_PANEL_FIRST_PAINT_LIMIT
+                ? rows
+                : rows.subList(0, DETAIL_PANEL_FIRST_PAINT_LIMIT);
     }
 
     private CreateEvidenceCommand toCommand(EvidenceForm form) throws IOException {
