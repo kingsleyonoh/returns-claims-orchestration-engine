@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.klevar.claims.claim.ClaimCase;
 import com.klevar.claims.claim.ClaimQueryService;
 import com.klevar.claims.common.tenant.TenantContext;
+import com.klevar.claims.observability.ObservabilityMetrics;
 
 @Service
 public class CarrierExportService {
@@ -24,13 +25,15 @@ public class CarrierExportService {
     private final CarrierExportRepository repository;
     private final CarrierExportPacketService packetService;
     private final Clock clock;
+    private final ObservabilityMetrics metrics;
 
     public CarrierExportService(ClaimQueryService claimQueryService, CarrierExportRepository repository,
-            CarrierExportPacketService packetService, Clock clock) {
+            CarrierExportPacketService packetService, Clock clock, ObservabilityMetrics metrics) {
         this.claimQueryService = claimQueryService;
         this.repository = repository;
         this.packetService = packetService;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     @Transactional
@@ -40,8 +43,10 @@ public class CarrierExportService {
             JsonNode snapshot = packetService.buildSnapshot(tenantContext, claimQueryService.get(tenantContext, claimId));
             Path path = packetService.writePacket(tenantContext.tenantId(), export.id(), export.format(), snapshot);
             repository.markGenerated(tenantContext, export.id(), path.toString(), Instant.now(clock));
+            metrics.recordExportGenerated(export.format());
         } catch (IOException | RuntimeException ex) {
             markFailed(tenantContext, export.id(), "Could not write export packet: " + safeMessage(ex));
+            metrics.recordExportFailed(export.format());
         }
         return get(tenantContext, export.id());
     }
@@ -92,8 +97,11 @@ public class CarrierExportService {
         String status = command.status().toLowerCase(Locale.ROOT).strip();
         int updated = switch (status) {
             case "submitted" -> repository.markSubmitted(tenantContext, export.id(), Instant.now(clock));
-            case "failed" -> repository.markFailed(tenantContext, export.id(), truncate(command.failureReason()),
-                    Instant.now(clock));
+            case "failed" -> {
+                metrics.recordExportFailed(export.format());
+                yield repository.markFailed(tenantContext, export.id(), truncate(command.failureReason()),
+                        Instant.now(clock));
+            }
             case "canceled" -> repository.markCanceled(tenantContext, export.id(), Instant.now(clock));
             default -> throw new IllegalArgumentException("Unsupported carrier export status");
         };

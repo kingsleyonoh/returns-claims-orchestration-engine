@@ -20,6 +20,7 @@ import com.klevar.claims.common.lock.DatabaseLockManager;
 import com.klevar.claims.common.tenant.TenantContext;
 import com.klevar.claims.integration.PolicyThresholdSettingsService;
 import com.klevar.claims.notification.NotificationOutboxService;
+import com.klevar.claims.observability.ObservabilityMetrics;
 import com.klevar.claims.workflow.WorkflowTriggerService;
 
 @Component
@@ -36,11 +37,12 @@ public class CaseDeadlineScannerJob {
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ObservabilityMetrics metrics;
 
     public CaseDeadlineScannerJob(JdbcTemplate jdbcTemplate, PolicyThresholdSettingsService thresholdSettingsService,
             NotificationOutboxService notificationOutboxService, WorkflowTriggerService workflowTriggerService,
             DatabaseLockManager lockManager, TransactionTemplate transactionTemplate, ObjectMapper objectMapper,
-            Clock clock) {
+            Clock clock, ObservabilityMetrics metrics) {
         this.jdbcTemplate = jdbcTemplate;
         this.thresholdSettingsService = thresholdSettingsService;
         this.notificationOutboxService = notificationOutboxService;
@@ -49,6 +51,7 @@ public class CaseDeadlineScannerJob {
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     public int runOnce() {
@@ -74,6 +77,7 @@ public class CaseDeadlineScannerJob {
             boolean triggered = workflowTriggerService.queueDeadlineEscalation(
                     tenant, claim.id(), deadlinePayload(claim));
             if (notified || triggered) {
+                metrics.recordDeadlineBreach(deadlineReason(claim));
                 count++;
             }
         }

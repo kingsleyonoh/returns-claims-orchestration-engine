@@ -80,7 +80,15 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+  tracing:
+    sampling:
+      probability: ${OTEL_TRACES_SAMPLER_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
 
 logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} level=%5p thread=%t logger=%logger{36} tenant_id=%X{tenant_id:-} case_id=%X{case_id:-} shipment_id=%X{shipment_id:-} integration=%X{integration:-} idempotency_key=%X{idempotency_key:-} msg=%m%n%wEx"
   level:
     root: ${LOG_LEVEL:INFO}

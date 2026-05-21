@@ -17,6 +17,7 @@ import com.klevar.claims.common.audit.AuditEvent;
 import com.klevar.claims.common.audit.AuditWriter;
 import com.klevar.claims.common.idempotency.IdempotencyKey;
 import com.klevar.claims.common.tenant.TenantContext;
+import com.klevar.claims.observability.ObservabilityMetrics;
 
 @Service
 public class ShipmentEventIngestionService {
@@ -26,18 +27,21 @@ public class ShipmentEventIngestionService {
     private final Clock clock;
     private final AuditWriter auditWriter;
     private final ClaimAutoCaseService autoCaseService;
+    private final ObservabilityMetrics metrics;
 
     public ShipmentEventIngestionService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock,
-            AuditWriter auditWriter, ClaimAutoCaseService autoCaseService) {
+            AuditWriter auditWriter, ClaimAutoCaseService autoCaseService, ObservabilityMetrics metrics) {
         if (jdbcTemplate == null || objectMapper == null || clock == null || auditWriter == null
-                || autoCaseService == null) {
-            throw new IllegalArgumentException("jdbcTemplate, objectMapper, clock, auditWriter and autoCaseService are required");
+                || autoCaseService == null || metrics == null) {
+            throw new IllegalArgumentException(
+                    "jdbcTemplate, objectMapper, clock, auditWriter, autoCaseService and metrics are required");
         }
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.auditWriter = auditWriter;
         this.autoCaseService = autoCaseService;
+        this.metrics = metrics;
     }
 
     @Transactional
@@ -47,6 +51,7 @@ public class ShipmentEventIngestionService {
         acquireDeduplicationLock(values.dedupKey());
         ShipmentEventAppendResult existing = findExistingEvent(tenantContext, values.dedupKey());
         if (existing != null) {
+            metrics.recordTrackingEventDuplicate(values.carrier());
             return existing;
         }
         ShipmentAuditSnapshot beforeShipment = findShipmentForAudit(tenantContext, values.carrier(), values.trackingNumber());
@@ -65,6 +70,7 @@ public class ShipmentEventIngestionService {
         autoCaseService.createOrUpdateForEvent(tenantContext,
                 new ClaimAutoCaseService.AutoCaseCommand(shipmentId, values.trackingNumber(), values.status(), eventId,
                         values.sourceEventId()));
+        metrics.recordTrackingEventIngested(values.carrier(), values.status());
         return new ShipmentEventAppendResult(shipmentId, eventId, values.dedupKey(), true);
     }
 

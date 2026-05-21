@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.klevar.claims.common.config.ClaimsRuntimeProperties;
 import com.klevar.claims.common.lock.DatabaseLockManager;
 import com.klevar.claims.integration.IntegrationTenantService;
+import com.klevar.claims.observability.ObservabilityMetrics;
 
 @Component
 public class NotificationOutboxDispatcherJob {
@@ -38,11 +39,12 @@ public class NotificationOutboxDispatcherJob {
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ObservabilityMetrics metrics;
 
     public NotificationOutboxDispatcherJob(ClaimsRuntimeProperties runtimeProperties, JdbcTemplate jdbcTemplate,
             NotificationHubDispatchClient dispatchClient, IntegrationTenantService tenantService,
             DatabaseLockManager lockManager, TransactionTemplate transactionTemplate, ObjectMapper objectMapper,
-            Clock clock) {
+            Clock clock, ObservabilityMetrics metrics) {
         this.properties = runtimeProperties.integrations().notificationHub();
         this.jdbcTemplate = jdbcTemplate;
         this.dispatchClient = dispatchClient;
@@ -51,6 +53,7 @@ public class NotificationOutboxDispatcherJob {
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     public int runOnce() {
@@ -79,6 +82,7 @@ public class NotificationOutboxDispatcherJob {
             } catch (RuntimeException ex) {
                 LOGGER.warn("Notification Hub dispatch failed for outbox row {}", row.id(), ex);
                 markFailed(row.id(), row.tenantId(), row.attempts());
+                metrics.recordNotificationFailure(INTEGRATION_NAME);
             }
         }
         return processed;

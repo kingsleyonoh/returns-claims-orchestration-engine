@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.klevar.claims.common.lock.DatabaseLockManager;
 import com.klevar.claims.common.tenant.TenantContext;
+import com.klevar.claims.observability.ObservabilityMetrics;
 
 @Component
 public class CarrierExportGeneratorJob {
@@ -24,16 +25,18 @@ public class CarrierExportGeneratorJob {
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ObservabilityMetrics metrics;
 
     public CarrierExportGeneratorJob(CarrierExportRepository repository, CarrierExportPacketService packetService,
             DatabaseLockManager lockManager, TransactionTemplate transactionTemplate, ObjectMapper objectMapper,
-            Clock clock) {
+            Clock clock, ObservabilityMetrics metrics) {
         this.repository = repository;
         this.packetService = packetService;
         this.lockManager = lockManager;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     public int runOnce() {
@@ -55,10 +58,15 @@ public class CarrierExportGeneratorJob {
         try {
             JsonNode snapshot = objectMapper.readTree(row.payloadSnapshot());
             Path path = packetService.writePacket(row.tenantId(), row.id(), row.format(), snapshot);
-            return repository.markGenerated(tenant, row.id(), path.toString(), Instant.now(clock));
+            int updated = repository.markGenerated(tenant, row.id(), path.toString(), Instant.now(clock));
+            if (updated > 0) {
+                metrics.recordExportGenerated(row.format());
+            }
+            return updated;
         } catch (Exception ex) {
             repository.markFailed(tenant, row.id(), "Could not write export packet: " + safeMessage(ex),
                     Instant.now(clock));
+            metrics.recordExportFailed(row.format());
             return 1;
         }
     }

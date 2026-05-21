@@ -16,6 +16,7 @@ import com.klevar.claims.common.audit.AuditEvent;
 import com.klevar.claims.common.audit.AuditWriter;
 import com.klevar.claims.common.tenant.TenantContext;
 import com.klevar.claims.notification.NotificationOutboxService;
+import com.klevar.claims.observability.ObservabilityMetrics;
 
 @Service
 public class ClaimCreateService {
@@ -26,13 +27,15 @@ public class ClaimCreateService {
     private final AuditWriter auditWriter;
     private final ClaimQueryService queryService;
     private final NotificationOutboxService notificationOutboxService;
+    private final ObservabilityMetrics metrics;
 
     public ClaimCreateService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, Clock clock, AuditWriter auditWriter,
-            ClaimQueryService queryService, NotificationOutboxService notificationOutboxService) {
+            ClaimQueryService queryService, NotificationOutboxService notificationOutboxService,
+            ObservabilityMetrics metrics) {
         if (jdbcTemplate == null || objectMapper == null || clock == null || auditWriter == null
-                || queryService == null || notificationOutboxService == null) {
+                || queryService == null || notificationOutboxService == null || metrics == null) {
             throw new IllegalArgumentException(
-                    "jdbcTemplate, objectMapper, clock, auditWriter, queryService and notificationOutboxService are required");
+                    "jdbcTemplate, objectMapper, clock, auditWriter, queryService, notificationOutboxService and metrics are required");
         }
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
@@ -40,6 +43,7 @@ public class ClaimCreateService {
         this.auditWriter = auditWriter;
         this.queryService = queryService;
         this.notificationOutboxService = notificationOutboxService;
+        this.metrics = metrics;
     }
 
     @Transactional
@@ -66,6 +70,7 @@ public class ClaimCreateService {
         auditWriter.write(AuditEvent.record(tenantContext.tenantId(), AuditEvent.Actor.apiKey(tenantContext.slug()),
                 "claim_case", claim.id(), "claim.created", java.util.Map.of(), ClaimAuditState.from(claim), clock));
         notificationOutboxService.enqueueClaimLifecycleEvent(tenantContext, "claim.created", claim);
+        metrics.recordClaimCreated(claim.caseType());
         return claim;
     }
 

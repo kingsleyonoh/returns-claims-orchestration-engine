@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.klevar.claims.common.config.ClaimsRuntimeProperties;
 import com.klevar.claims.common.lock.DatabaseLockManager;
 import com.klevar.claims.integration.IntegrationTenantService;
+import com.klevar.claims.observability.ObservabilityMetrics;
 
 @Component
 public class WorkflowTriggerDispatcherJob {
@@ -37,11 +38,12 @@ public class WorkflowTriggerDispatcherJob {
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ObservabilityMetrics metrics;
 
     public WorkflowTriggerDispatcherJob(ClaimsRuntimeProperties runtimeProperties, JdbcTemplate jdbcTemplate,
             WorkflowEngineTriggerClient triggerClient, IntegrationTenantService tenantService,
             DatabaseLockManager lockManager, TransactionTemplate transactionTemplate, ObjectMapper objectMapper,
-            Clock clock) {
+            Clock clock, ObservabilityMetrics metrics) {
         this.properties = runtimeProperties.integrations().workflowEngine();
         this.jdbcTemplate = jdbcTemplate;
         this.triggerClient = triggerClient;
@@ -50,6 +52,7 @@ public class WorkflowTriggerDispatcherJob {
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.metrics = metrics;
     }
 
     public int runOnce() {
@@ -78,6 +81,7 @@ public class WorkflowTriggerDispatcherJob {
             } catch (RuntimeException ex) {
                 LOGGER.warn("Workflow Engine trigger failed for trigger row {}", trigger.id(), ex);
                 markFailed(trigger.id(), trigger.tenantId());
+                metrics.recordWorkflowFailure(INTEGRATION_NAME);
             }
         }
         return processed;
