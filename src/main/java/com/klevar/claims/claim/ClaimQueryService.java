@@ -2,11 +2,8 @@ package com.klevar.claims.claim;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -30,14 +27,14 @@ public class ClaimQueryService {
             "carrier", "customer");
 
     private final JdbcTemplate jdbcTemplate;
-    private final Clock clock;
+    private final ClaimQueueSqlBuilder queueSqlBuilder;
 
     public ClaimQueryService(JdbcTemplate jdbcTemplate, Clock clock) {
         if (jdbcTemplate == null || clock == null) {
             throw new IllegalArgumentException("jdbcTemplate and clock are required");
         }
         this.jdbcTemplate = jdbcTemplate;
-        this.clock = clock;
+        this.queueSqlBuilder = new ClaimQueueSqlBuilder(clock);
     }
 
     public List<ClaimCase> list(TenantContext tenantContext) {
@@ -60,7 +57,8 @@ public class ClaimQueryService {
 
     public List<ClaimQueueRow> queue(TenantContext tenantContext, ClaimQueueFilter filter) {
         requireTenant(tenantContext);
-        SqlParts parts = queueSql(tenantContext.tenantId(), filter == null ? ClaimQueueFilter.empty() : filter);
+        ClaimQueueSqlBuilder.SqlParts parts = queueSql(tenantContext.tenantId(),
+                filter == null ? ClaimQueueFilter.empty() : filter);
         return jdbcTemplate.query(parts.sql(), (rs, rowNum) -> new ClaimQueueRow(
                 rs.getObject("id", UUID.class), rs.getObject("shipment_id", UUID.class),
                 rs.getString("claim_number"), rs.getString("case_type"), rs.getString("status"),
@@ -77,20 +75,8 @@ public class ClaimQueryService {
         return queue(tenantContext, ClaimQueueFilter.empty().withShipmentId(shipmentId));
     }
 
-    private SqlParts queueSql(UUID tenantId, ClaimQueueFilter filter) {
-        List<Object> params = new ArrayList<>(List.of(tenantId));
-        StringBuilder sql = new StringBuilder("""
-                select c.id, c.shipment_id, c.claim_number, c.case_type, c.status, c.priority,
-                       c.owner_user_id, u.display_name as owner_name, s.carrier, s.tracking_number,
-                       c.carrier_deadline_at, c.customer_deadline_at, c.summary, c.updated_at
-                from claim_cases c
-                left join tenant_users u on u.tenant_id = c.tenant_id and u.id = c.owner_user_id
-                left join shipments s on s.tenant_id = c.tenant_id and s.id = c.shipment_id
-                where c.tenant_id = ?
-                """);
-        filter.validated().appendTo(sql, params, clock);
-        sql.append(" order by coalesce(c.carrier_deadline_at, c.customer_deadline_at, c.updated_at) asc, c.updated_at desc");
-        return new SqlParts(sql.toString(), params);
+    private ClaimQueueSqlBuilder.SqlParts queueSql(UUID tenantId, ClaimQueueFilter filter) {
+        return queueSqlBuilder.build(tenantId, filter.validated());
     }
 
     private static String baseClaimSql() {
@@ -143,55 +129,11 @@ public class ClaimQueryService {
             return this;
         }
 
-        void appendTo(StringBuilder sql, List<Object> params, Clock clock) {
-            append(sql, params, "c.status", status);
-            append(sql, params, "c.owner_user_id", ownerUserId);
-            append(sql, params, "c.priority", priority);
-            append(sql, params, "s.carrier", carrier);
-            append(sql, params, "c.case_type", caseType);
-            append(sql, params, "c.shipment_id", shipmentId);
-            appendDeadline(sql, params, deadline, clock);
-        }
     }
 
     public record ClaimQueueRow(UUID id, UUID shipmentId, String claimNumber, String caseType, String status,
             String priority, UUID ownerUserId, String ownerName, String carrier, String trackingNumber,
             Instant carrierDeadlineAt, Instant customerDeadlineAt, String summary, Instant updatedAt) {
-    }
-
-    private record SqlParts(String sql, List<Object> params) {
-    }
-
-    private static void append(StringBuilder sql, List<Object> params, String column, Object value) {
-        if (value != null && !(value instanceof String text && text.isBlank())) {
-            sql.append(" and ").append(column).append(" = ?\n");
-            params.add(value);
-        }
-    }
-
-    private static void appendDeadline(StringBuilder sql, List<Object> params, String deadline, Clock clock) {
-        if (deadline == null || deadline.isBlank()) {
-            return;
-        }
-        if ("carrier".equals(deadline) || "customer".equals(deadline) || "no_deadline".equals(deadline)) {
-            appendDeadlinePresence(sql, deadline);
-            return;
-        }
-        sql.append(" and least(coalesce(c.carrier_deadline_at, 'infinity'::timestamptz), ")
-                .append("coalesce(c.customer_deadline_at, 'infinity'::timestamptz)) <= ?\n");
-        long days = "due_24h".equals(deadline) ? 1 : 7;
-        params.add(Timestamp.from("overdue".equals(deadline) ? Instant.now(clock)
-                : Instant.now(clock).plus(days, ChronoUnit.DAYS)));
-    }
-
-    private static void appendDeadlinePresence(StringBuilder sql, String deadline) {
-        if ("carrier".equals(deadline)) {
-            sql.append(" and c.carrier_deadline_at is not null\n");
-        } else if ("customer".equals(deadline)) {
-            sql.append(" and c.customer_deadline_at is not null\n");
-        } else {
-            sql.append(" and c.carrier_deadline_at is null and c.customer_deadline_at is null\n");
-        }
     }
 
     private static void validate(String value, Set<String> allowed, String field) {

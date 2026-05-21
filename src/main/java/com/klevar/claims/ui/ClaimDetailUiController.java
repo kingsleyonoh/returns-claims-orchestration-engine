@@ -23,7 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import com.klevar.claims.claim.ClaimCase;
-import com.klevar.claims.claim.ClaimQueryService;
+import com.klevar.claims.claim.ClaimDetailQueryService;
 import com.klevar.claims.claim.ClaimTimelineService;
 import com.klevar.claims.common.tenant.TenantContext;
 import com.klevar.claims.evidence.CreateEvidenceCommand;
@@ -41,19 +41,17 @@ public class ClaimDetailUiController {
     private static final List<String> EXPORT_FORMATS = List.of("csv", "json");
 
     private final SessionTenantContextResolver resolver;
-    private final ClaimQueryService claimQueryService;
-    private final ClaimTimelineService timelineService;
+    private final ClaimDetailQueryService detailQueryService;
     private final EvidenceService evidenceService;
     private final ResolutionActionService actionService;
     private final CarrierExportService exportService;
     private final ObjectMapper objectMapper;
 
-    public ClaimDetailUiController(SessionTenantContextResolver resolver, ClaimQueryService claimQueryService,
-            ClaimTimelineService timelineService, EvidenceService evidenceService,
-            ResolutionActionService actionService, CarrierExportService exportService, ObjectMapper objectMapper) {
+    public ClaimDetailUiController(SessionTenantContextResolver resolver, ClaimDetailQueryService detailQueryService,
+            EvidenceService evidenceService, ResolutionActionService actionService,
+            CarrierExportService exportService, ObjectMapper objectMapper) {
         this.resolver = resolver;
-        this.claimQueryService = claimQueryService;
-        this.timelineService = timelineService;
+        this.detailQueryService = detailQueryService;
         this.evidenceService = evidenceService;
         this.actionService = actionService;
         this.exportService = exportService;
@@ -110,15 +108,16 @@ public class ClaimDetailUiController {
     }
 
     private void addDetailModel(TenantContext tenantContext, UUID id, Model model, String error) {
-        ClaimCase claim = claimQueryService.get(tenantContext, id);
-        List<ClaimTimelineService.TimelineEvent> timeline = timelineService.timeline(tenantContext, id);
+        ClaimDetailQueryService.ClaimDetail detail = detailQueryService.detail(tenantContext, id);
+        ClaimCase claim = detail.claim();
+        List<ClaimTimelineService.TimelineEvent> timeline = detail.timelineEvents();
         model.addAttribute("claim", claim);
         model.addAttribute("classificationFields", classificationFields(claim.classification()));
         model.addAttribute("timelineEvents", timeline);
         model.addAttribute("auditEvents", timeline.stream().filter(event -> "audit".equals(event.type())).toList());
-        model.addAttribute("evidence", evidenceService.listForClaim(tenantContext, id));
-        model.addAttribute("actions", actionService.listForClaim(tenantContext, id));
-        model.addAttribute("exports", exportService.listForClaim(tenantContext, id));
+        model.addAttribute("evidence", detail.evidence());
+        model.addAttribute("actions", detail.actions());
+        model.addAttribute("exports", detail.exports());
         model.addAttribute("actionTypes", ACTION_TYPES);
         model.addAttribute("exportFormats", EXPORT_FORMATS);
         model.addAttribute("error", error);
