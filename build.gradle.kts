@@ -80,6 +80,16 @@ tasks.register<Test>("integrationTest") {
     }
 }
 
+tasks.register<Test>("integrationDisabledCoreTest") {
+    description = "Runs the full core test suite with optional portfolio integrations forced off."
+    group = "verification"
+    useJUnitPlatform()
+    environment("DELIVERY_GATEWAY_ENABLED", "false")
+    environment("NOTIFICATION_HUB_ENABLED", "false")
+    environment("WORKFLOW_ENGINE_ENABLED", "false")
+    environment("DISPUTE_WORKBENCH_ENABLED", "false")
+}
+
 tasks.register<JavaExec>("seedDemoTenant") {
     description = "Seeds the local database with the PRD demo tenant, admin user, carriers, shipments, and claims."
     group = "application"
