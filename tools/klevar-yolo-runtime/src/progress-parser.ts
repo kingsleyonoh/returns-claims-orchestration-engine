@@ -24,7 +24,20 @@ export async function parseProgress(cwd: string): Promise<ProgressItem[]> {
 
 export function selectBatch(items: ProgressItem[], maxBatchSize: number, scope: string): ProgressItem[] {
   const remaining = items.filter((item) => !item.checked);
-  if (scope.startsWith("next ")) return remaining.slice(0, Number(scope.split(/\s+/)[1]) || 1);
-  if (scope.startsWith("phase ")) return remaining.filter((item) => item.phase.toLowerCase().includes(`phase ${scope.split(/\s+/)[1]}`)).slice(0, maxBatchSize);
-  return remaining.slice(0, maxBatchSize);
+  if (scope.startsWith("next ")) {
+    return sliceBeforeAudit(remaining, Number(scope.split(/\s+/)[1]) || 1);
+  }
+  if (scope.startsWith("phase ")) {
+    const phaseItems = remaining.filter((item) =>
+      item.phase.toLowerCase().includes(`phase ${scope.split(/\s+/)[1]}`));
+    return sliceBeforeAudit(phaseItems, maxBatchSize);
+  }
+  return sliceBeforeAudit(remaining, maxBatchSize);
+}
+
+function sliceBeforeAudit(items: ProgressItem[], maxBatchSize: number): ProgressItem[] {
+  const firstAuditIndex = items.findIndex((item) => item.tag === "[AUDIT]");
+  if (firstAuditIndex === 0) return [items[0]];
+  if (firstAuditIndex > 0) return items.slice(0, Math.min(maxBatchSize, firstAuditIndex));
+  return items.slice(0, maxBatchSize);
 }

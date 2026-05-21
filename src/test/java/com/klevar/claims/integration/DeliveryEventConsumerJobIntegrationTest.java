@@ -3,6 +3,7 @@ package com.klevar.claims.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -114,6 +115,26 @@ class DeliveryEventConsumerJobIntegrationTest {
     }
 
     @Test
+    void consumesFiftyTrackingEventsWithinOneSecondForLocalThroughputTarget() {
+        TenantRegistrationResult tenant = registerTenant("consumer-throughput");
+        enableIntegration(tenant.tenantId(), "delivery-gateway");
+        for (int index = 0; index < 50; index++) {
+            addTrackingEvent(tenant.tenantId(), "throughput-event-" + index, "delivered",
+                    "TRACK-THROUGHPUT-" + index);
+        }
+
+        long started = System.nanoTime();
+        int processed = job.pollOnce();
+        long elapsedMillis = Duration.ofNanos(System.nanoTime() - started).toMillis();
+
+        assertThat(processed).isEqualTo(50);
+        assertThat(elapsedMillis).isLessThan(1_000L);
+        assertThat(countRows("shipment_events", tenant.tenantId())).isEqualTo(50);
+        assertThat(countRows("claim_cases", tenant.tenantId())).isZero();
+        assertThat(job.pollOnce()).isZero();
+    }
+
+    @Test
     void rejectsEventsWithoutTenantIdAndLeavesMessageUnacknowledgedForRetry() {
         TenantRegistrationResult tenant = registerTenant("consumer-b");
         enableIntegration(tenant.tenantId(), "delivery-gateway");
@@ -165,17 +186,25 @@ class DeliveryEventConsumerJobIntegrationTest {
     }
 
     private void addTrackingEvent(UUID tenantId, String sourceEventId, String status) {
-        redisTemplate.opsForStream().add("tracking:events", eventMap(tenantId, sourceEventId, status));
+        addTrackingEvent(tenantId, sourceEventId, status, "TRACK-CONSUMER-1");
+    }
+
+    private void addTrackingEvent(UUID tenantId, String sourceEventId, String status, String trackingNumber) {
+        redisTemplate.opsForStream().add("tracking:events", eventMap(tenantId, sourceEventId, status, trackingNumber));
     }
 
     private Map<String, String> eventMap(UUID tenantId, String sourceEventId, String status) {
+        return eventMap(tenantId, sourceEventId, status, "TRACK-CONSUMER-1");
+    }
+
+    private Map<String, String> eventMap(UUID tenantId, String sourceEventId, String status, String trackingNumber) {
         java.util.LinkedHashMap<String, String> map = new java.util.LinkedHashMap<>();
         if (tenantId != null) {
             map.put("tenant_id", tenantId.toString());
         }
         map.put("source_event_id", sourceEventId);
         map.put("carrier", "dhl");
-        map.put("tracking_number", "TRACK-CONSUMER-1");
+        map.put("tracking_number", trackingNumber);
         map.put("external_shipment_id", "ship-consumer-1");
         map.put("order_reference", "order-consumer-1");
         map.put("status", status);

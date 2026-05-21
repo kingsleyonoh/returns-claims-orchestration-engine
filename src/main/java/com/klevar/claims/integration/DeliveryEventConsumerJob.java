@@ -2,7 +2,9 @@ package com.klevar.claims.integration;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Component;
@@ -18,7 +20,7 @@ public class DeliveryEventConsumerJob {
 
     private static final String LOCK_NAME = "delivery-event-consumer";
     private static final String INTEGRATION_NAME = "delivery-gateway";
-    private static final int BATCH_SIZE = 25;
+    private static final int BATCH_SIZE = 50;
 
     private final ClaimsRuntimeProperties.DeliveryGateway properties;
     private final DeliveryGatewayRedisStreamClient streamClient;
@@ -57,8 +59,9 @@ public class DeliveryEventConsumerJob {
                 events = streamClient.readNewEvents(consumer, BATCH_SIZE, Duration.ofMillis(250));
             }
             List<String> messageIds = new ArrayList<>();
+            Map<UUID, TenantContext> tenantsById = new HashMap<>();
             for (DeliveryGatewayTrackingEvent event : events) {
-                process(event);
+                process(event, tenantsById);
                 messageIds.add(event.messageId());
             }
             return messageIds;
@@ -66,14 +69,14 @@ public class DeliveryEventConsumerJob {
         if (processedMessageIds == null || processedMessageIds.isEmpty()) {
             return 0;
         }
-        processedMessageIds.forEach(streamClient::acknowledge);
+        streamClient.acknowledgeAll(processedMessageIds);
         return processedMessageIds.size();
     }
 
-    private void process(DeliveryGatewayTrackingEvent event) {
+    private void process(DeliveryGatewayTrackingEvent event, Map<UUID, TenantContext> tenantsById) {
         UUID tenantId = parseTenantId(event.tenantId());
-        TenantContext tenant = tenantService.enabledTenant(tenantId, INTEGRATION_NAME)
-                .orElseThrow(() -> new IllegalArgumentException("delivery gateway tenant is not enabled"));
+        TenantContext tenant = tenantsById.computeIfAbsent(tenantId, id -> tenantService.enabledTenant(id, INTEGRATION_NAME)
+                .orElseThrow(() -> new IllegalArgumentException("delivery gateway tenant is not enabled")));
         ingestionService.upsertFromEvent(tenant, new ShipmentEventIngestionService.UpsertShipmentEventCommand(
                 event.carrier(), event.trackingNumber(), event.externalShipmentId(), event.orderReference(),
                 event.sourceEventId(), event.status(), event.occurredAt(), event.payload(),

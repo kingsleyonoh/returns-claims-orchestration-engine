@@ -104,7 +104,18 @@ public class DeliveryGatewayRedisStreamClient {
 
     public long acknowledge(String messageId) {
         String id = DeliveryGatewayTrackingStatus.requireText(messageId, "messageId");
-        Long acknowledged = redisTemplate.opsForStream().acknowledge(properties.stream(), properties.consumerGroup(), id);
+        return acknowledgeAll(List.of(id));
+    }
+
+    public long acknowledgeAll(List<String> messageIds) {
+        if (messageIds == null || messageIds.isEmpty()) {
+            return 0L;
+        }
+        String[] ids = messageIds.stream()
+                .map(id -> DeliveryGatewayTrackingStatus.requireText(id, "messageId"))
+                .toArray(String[]::new);
+        Long acknowledged = redisTemplate.opsForStream().acknowledge(
+                properties.stream(), properties.consumerGroup(), ids);
         return acknowledged == null ? 0L : acknowledged;
     }
 
