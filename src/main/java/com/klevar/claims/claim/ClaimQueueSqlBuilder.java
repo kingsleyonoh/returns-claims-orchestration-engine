@@ -19,6 +19,10 @@ final class ClaimQueueSqlBuilder {
     }
 
     SqlParts build(UUID tenantId, ClaimQueueFilter filter) {
+        return build(tenantId, filter, null);
+    }
+
+    SqlParts build(UUID tenantId, ClaimQueueFilter filter, Integer limit) {
         List<Object> params = new ArrayList<>(List.of(tenantId));
         StringBuilder sql = new StringBuilder("""
                 with filtered_claims as materialized (
@@ -34,12 +38,17 @@ final class ClaimQueueSqlBuilder {
                 )
                 select c.id, c.shipment_id, c.claim_number, c.case_type, c.status, c.priority,
                        c.owner_user_id, u.display_name as owner_name, s.carrier, s.tracking_number,
-                       c.carrier_deadline_at, c.customer_deadline_at, c.summary, c.updated_at
+                       c.carrier_deadline_at, c.customer_deadline_at, c.summary, c.updated_at,
+                       count(*) over() as total_count
                 from filtered_claims c
                 left join tenant_users u on u.tenant_id = c.tenant_id and u.id = c.owner_user_id
                 left join shipments s on s.tenant_id = c.tenant_id and s.id = c.shipment_id
                 order by coalesce(c.carrier_deadline_at, c.customer_deadline_at, c.updated_at) asc, c.updated_at desc
                 """);
+        if (limit != null) {
+            sql.append("limit ?\n");
+            params.add(limit);
+        }
         return new SqlParts(sql.toString(), params);
     }
 

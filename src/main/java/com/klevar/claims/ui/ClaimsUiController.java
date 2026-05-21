@@ -66,9 +66,17 @@ public class ClaimsUiController {
         TenantContext tenantContext = resolver.resolve(request);
         ClaimQueueForm filter = new ClaimQueueForm(status, ownerUserId, priority, carrier, deadline, caseType);
         try {
-            model.addAttribute("claims", claimQueryService.queue(tenantContext, filter.toServiceFilter()));
+            ClaimQueryService.ClaimQueuePage page = claimQueryService.queueFirstPage(tenantContext,
+                    filter.toServiceFilter());
+            model.addAttribute("claims", page.rows());
+            model.addAttribute("queueRenderedCount", page.rows().size());
+            model.addAttribute("queueTotalCount", page.totalCount());
+            model.addAttribute("queueLimited", page.limited());
         } catch (IllegalArgumentException ex) {
             model.addAttribute("claims", List.of());
+            model.addAttribute("queueRenderedCount", 0);
+            model.addAttribute("queueTotalCount", 0);
+            model.addAttribute("queueLimited", false);
             model.addAttribute("error", ex.getMessage());
         }
         addQueueModel(tenantContext, model, filter);

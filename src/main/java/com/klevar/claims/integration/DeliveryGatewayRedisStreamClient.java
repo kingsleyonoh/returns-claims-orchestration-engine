@@ -87,6 +87,7 @@ public class DeliveryGatewayRedisStreamClient {
         return records.stream().map(this::mapRecord).toList();
     }
 
+    @SuppressWarnings("unchecked")
     public List<DeliveryGatewayTrackingEvent> readNewEvents(String consumerName, int count, Duration block) {
         String consumer = DeliveryGatewayTrackingStatus.requireText(consumerName, "consumerName");
         requirePositiveCount(count);

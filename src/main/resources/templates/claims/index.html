@@ -72,6 +72,10 @@
     </div>
 
     <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+        <div class="border-b border-slate-800 bg-slate-950/70 px-4 py-3 text-sm text-slate-300" aria-live="polite">
+            <p th:if="${queueLimited}" th:text="${'Showing first ' + queueRenderedCount + ' of ' + queueTotalCount + ' cases'}">Showing first 100 of 10000 cases</p>
+            <p th:unless="${queueLimited}" th:text="${'Showing ' + queueRenderedCount + ' of ' + queueTotalCount + ' cases'}">Showing 0 of 0 cases</p>
+        </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-slate-800 text-left text-sm">
                 <caption class="sr-only">Dense claims queue results</caption>

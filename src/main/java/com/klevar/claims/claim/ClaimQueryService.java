@@ -25,6 +25,7 @@ public class ClaimQueryService {
     private static final Set<String> CARRIERS = Set.of("dhl", "dpd", "gls", "manual");
     private static final Set<String> DEADLINES = Set.of("overdue", "due_24h", "due_7d", "no_deadline",
             "carrier", "customer");
+    private static final int FIRST_PAINT_QUEUE_LIMIT = 100;
 
     private final JdbcTemplate jdbcTemplate;
     private final ClaimQueueSqlBuilder queueSqlBuilder;
@@ -59,13 +60,18 @@ public class ClaimQueryService {
         requireTenant(tenantContext);
         ClaimQueueSqlBuilder.SqlParts parts = queueSql(tenantContext.tenantId(),
                 filter == null ? ClaimQueueFilter.empty() : filter);
-        return jdbcTemplate.query(parts.sql(), (rs, rowNum) -> new ClaimQueueRow(
-                rs.getObject("id", UUID.class), rs.getObject("shipment_id", UUID.class),
-                rs.getString("claim_number"), rs.getString("case_type"), rs.getString("status"),
-                rs.getString("priority"), rs.getObject("owner_user_id", UUID.class), rs.getString("owner_name"),
-                rs.getString("carrier"), rs.getString("tracking_number"), instant(rs, "carrier_deadline_at"),
-                instant(rs, "customer_deadline_at"), rs.getString("summary"),
-                rs.getTimestamp("updated_at").toInstant()), parts.params().toArray());
+        return jdbcTemplate.query(parts.sql(), (rs, rowNum) -> mapQueueRow(rs), parts.params().toArray());
+    }
+
+    public ClaimQueuePage queueFirstPage(TenantContext tenantContext, ClaimQueueFilter filter) {
+        requireTenant(tenantContext);
+        ClaimQueueSqlBuilder.SqlParts parts = queueSql(tenantContext.tenantId(),
+                filter == null ? ClaimQueueFilter.empty() : filter, FIRST_PAINT_QUEUE_LIMIT);
+        List<ClaimQueueRowWithTotal> rows = jdbcTemplate.query(parts.sql(), (rs, rowNum) ->
+                new ClaimQueueRowWithTotal(mapQueueRow(rs), rs.getInt("total_count")), parts.params().toArray());
+        int total = rows.isEmpty() ? 0 : rows.getFirst().totalCount();
+        return new ClaimQueuePage(rows.stream().map(ClaimQueueRowWithTotal::row).toList(), total,
+                FIRST_PAINT_QUEUE_LIMIT);
     }
 
     public List<ClaimQueueRow> linkedToShipment(TenantContext tenantContext, UUID shipmentId) {
@@ -76,7 +82,11 @@ public class ClaimQueryService {
     }
 
     private ClaimQueueSqlBuilder.SqlParts queueSql(UUID tenantId, ClaimQueueFilter filter) {
-        return queueSqlBuilder.build(tenantId, filter.validated());
+        return queueSql(tenantId, filter, null);
+    }
+
+    private ClaimQueueSqlBuilder.SqlParts queueSql(UUID tenantId, ClaimQueueFilter filter, Integer limit) {
+        return queueSqlBuilder.build(tenantId, filter.validated(), limit);
     }
 
     private static String baseClaimSql() {
@@ -131,9 +141,27 @@ public class ClaimQueryService {
 
     }
 
+    public record ClaimQueuePage(List<ClaimQueueRow> rows, int totalCount, int firstPaintLimit) {
+        public boolean limited() {
+            return totalCount > rows.size();
+        }
+    }
+
     public record ClaimQueueRow(UUID id, UUID shipmentId, String claimNumber, String caseType, String status,
             String priority, UUID ownerUserId, String ownerName, String carrier, String trackingNumber,
             Instant carrierDeadlineAt, Instant customerDeadlineAt, String summary, Instant updatedAt) {
+    }
+
+    private record ClaimQueueRowWithTotal(ClaimQueueRow row, int totalCount) {
+    }
+
+    private static ClaimQueueRow mapQueueRow(ResultSet rs) throws SQLException {
+        return new ClaimQueueRow(rs.getObject("id", UUID.class), rs.getObject("shipment_id", UUID.class),
+                rs.getString("claim_number"), rs.getString("case_type"), rs.getString("status"),
+                rs.getString("priority"), rs.getObject("owner_user_id", UUID.class), rs.getString("owner_name"),
+                rs.getString("carrier"), rs.getString("tracking_number"), instant(rs, "carrier_deadline_at"),
+                instant(rs, "customer_deadline_at"), rs.getString("summary"),
+                rs.getTimestamp("updated_at").toInstant());
     }
 
     private static void validate(String value, Set<String> allowed, String field) {
