@@ -12,9 +12,15 @@
 <body class="min-h-screen bg-slate-950 text-slate-100" hx-boost="true" x-data="uiShell()">
     <a href="#main-content" class="sr-only focus:not-sr-only">Skip to content</a>
     <header class="border-b border-slate-800 bg-slate-900/80">
-        <nav class="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-            <span class="text-sm font-semibold uppercase tracking-widest text-cyan-300">Returns & Claims</span>
-            <span class="rounded-full bg-cyan-400/10 px-3 py-1 text-xs text-cyan-200">Operations Console</span>
+        <nav class="mx-auto flex max-w-6xl flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Primary navigation">
+            <a class="text-sm font-semibold uppercase tracking-widest text-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300" href="/app/dashboard">Returns & Claims</a>
+            <div class="flex flex-wrap items-center gap-3 text-sm">
+                <a class="text-slate-300 hover:text-cyan-100 focus:outline-none focus:ring-2 focus:ring-cyan-300" href="/app/dashboard">Dashboard</a>
+                <a class="text-slate-300 hover:text-cyan-100 focus:outline-none focus:ring-2 focus:ring-cyan-300" href="/claims">Claims</a>
+                <a class="text-slate-300 hover:text-cyan-100 focus:outline-none focus:ring-2 focus:ring-cyan-300" href="/exports">Exports</a>
+                <a class="text-slate-300 hover:text-cyan-100 focus:outline-none focus:ring-2 focus:ring-cyan-300" href="/settings/audit-log">Audit log</a>
+                <span class="rounded-full bg-cyan-400/10 px-3 py-1 text-xs text-cyan-200">Operations Console</span>
+            </div>
         </nav>
     </header>
     <main id="main-content" class="mx-auto max-w-6xl px-6 py-10" th:insert="${content}">
