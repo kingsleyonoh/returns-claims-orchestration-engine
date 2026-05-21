@@ -66,6 +66,14 @@ class LocalDockerComposeInfrastructureTest {
         assertThat(compose).contains("redis-cli ping");
     }
 
+    @Test
+    void localComposeAppHealthCheckWaitsForSpringBootReadiness() throws IOException {
+        String compose = readComposeFile();
+
+        assertThat(compose).contains("wget -qO- http://localhost:8080/api/health");
+        assertThat(compose).contains("grep -q '\\\"status\\\":\\\"UP\\\"'");
+    }
+
     private String readComposeFile() throws IOException {
         assertThat(COMPOSE_FILE).as("local docker-compose.yml must exist at the project root").exists();
         return Files.readString(COMPOSE_FILE);
