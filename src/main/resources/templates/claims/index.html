@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout/base :: shell('Claims Queue', ~{::section})}">
+<section class="space-y-6" data-claims-triage x-data="claimsQueue()" x-init="init()"
+        @keydown.window.arrow-down.prevent="focusNext()" @keydown.window.arrow-up.prevent="focusPrevious()"
+        @keydown.window.enter="openFocused()" @keydown.window.slash.prevent="focusFilters()"
+        @keydown.window.s.prevent="saveCurrentFilter()" aria-keyshortcuts="ArrowDown ArrowUp Enter / s">
+    <div class="rce-card space-y-3">
+        <p class="text-sm font-semibold uppercase tracking-widest text-cyan-300">Operations triage</p>
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+                <h1 class="text-4xl font-bold text-white">Claims Queue</h1>
+                <p class="mt-2 max-w-3xl text-slate-300">Dense case ownership view with status, owner, priority, carrier, deadline, and case-type filters.</p>
+            </div>
+            <a class="inline-flex rounded-xl bg-cyan-300 px-5 py-3 font-semibold text-cyan-950 hover:bg-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-100" href="/claims/new">New claim</a>
+        </div>
+        <p class="text-sm text-slate-400">Keyboard: / filters · ↑/↓ rows · Enter open · s save filter.</p>
+        <p th:if="${error}" class="rounded-xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-100" th:text="${error}">Filter error</p>
+    </div>
+
+    <form id="claims-filter-form" method="get" action="/claims" class="rce-card grid gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <label class="block text-sm font-medium text-slate-300">Status
+            <select name="status" class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30">
+                <option value="">All statuses</option>
+                <option th:each="status : ${statuses}" th:value="${status}" th:text="${status}" th:selected="${filter.status == status}">intake</option>
+            </select>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Owner
+            <select name="ownerUserId" class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30">
+                <option value="">All owners</option>
+                <option th:each="user : ${users}" th:value="${user.id}" th:text="${user.displayName}" th:selected="${filter.ownerUserId == user.id.toString()}">Agent</option>
+            </select>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Priority
+            <select name="priority" class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30">
+                <option value="">All priorities</option>
+                <option th:each="priority : ${priorities}" th:value="${priority}" th:text="${priority}" th:selected="${filter.priority == priority}">high</option>
+            </select>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Carrier
+            <select name="carrier" class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30">
+                <option value="">All carriers</option>
+                <option th:each="carrier : ${carriers}" th:value="${carrier}" th:text="${carrier}" th:selected="${filter.carrier == carrier}">dhl</option>
+            </select>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Deadline
+            <select name="deadline" class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30">
+                <option value="">All deadlines</option>
+                <option th:each="deadline : ${deadlines}" th:value="${deadline}" th:text="${deadline}" th:selected="${filter.deadline == deadline}">due_7d</option>
+            </select>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Case type
+            <select name="caseType" class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30">
+                <option value="">All case types</option>
+                <option th:each="caseType : ${caseTypes}" th:value="${caseType}" th:text="${caseType}" th:selected="${filter.caseType == caseType}">delivery_exception</option>
+            </select>
+        </label>
+        <div class="flex items-end gap-3 md:col-span-3 xl:col-span-6">
+            <button class="rounded-xl bg-cyan-300 px-5 py-3 font-semibold text-cyan-950 hover:bg-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-100" type="submit">Apply filters</button>
+            <a class="rounded-xl border border-slate-700 px-5 py-3 text-slate-200 hover:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300" href="/claims">Reset</a>
+            <button class="rounded-xl border border-cyan-300/40 px-5 py-3 text-cyan-200 hover:bg-cyan-400/10 focus:outline-none focus:ring-2 focus:ring-cyan-300" type="button" data-save-filter @click="saveCurrentFilter()">Save current filter</button>
+        </div>
+    </form>
+
+    <div class="rce-card space-y-3" aria-labelledby="saved-filters-heading">
+        <h2 id="saved-filters-heading" class="text-lg font-semibold text-white">Saved filters</h2>
+        <p class="text-sm text-slate-400" x-show="savedFilters.length === 0">No saved filters yet. Apply filters, then press s or use Save current filter.</p>
+        <div id="saved-filter-buttons" class="flex flex-wrap gap-2" aria-live="polite">
+            <template x-for="filter in savedFilters" :key="filter.query">
+                <button type="button" class="rounded-full border border-cyan-300/30 px-3 py-2 text-sm text-cyan-100 hover:bg-cyan-400/10 focus:outline-none focus:ring-2 focus:ring-cyan-300" @click="loadSavedFilter(filter.query)" x-text="filter.label"></button>
+            </template>
+        </div>
+    </div>
+
+    <div class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+        <div class="border-b border-slate-800 bg-slate-950/70 px-4 py-3 text-sm text-slate-300" aria-live="polite">
+            <p th:if="${queueLimited}" th:text="${'Showing first ' + queueRenderedCount + ' of ' + queueTotalCount + ' cases'}">Showing first 100 of 10000 cases</p>
+            <p th:unless="${queueLimited}" th:text="${'Showing ' + queueRenderedCount + ' of ' + queueTotalCount + ' cases'}">Showing 0 of 0 cases</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-800 text-left text-sm">
+                <caption class="sr-only">Dense claims queue results</caption>
+                <thead class="bg-slate-950/80 text-xs uppercase tracking-wider text-slate-400">
+                    <tr>
+                        <th class="px-4 py-3" scope="col">Claim</th>
+                        <th class="px-4 py-3" scope="col">Status</th>
+                        <th class="px-4 py-3" scope="col">Owner</th>
+                        <th class="px-4 py-3" scope="col">Priority</th>
+                        <th class="px-4 py-3" scope="col">Carrier</th>
+                        <th class="px-4 py-3" scope="col">Deadline</th>
+                        <th class="px-4 py-3" scope="col">Case type</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800">
+                    <tr th:each="claim : ${claims}" class="focus-within:bg-cyan-400/10 hover:bg-slate-800/60" data-claim-row tabindex="0" th:data-href="@{/claims/{id}(id=${claim.id})}">
+                        <td class="px-4 py-3">
+                            <a class="font-semibold text-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-300" th:href="@{/claims/{id}(id=${claim.id})}" th:text="${claim.claimNumber}">CLM-000001</a>
+                            <p class="mt-1 max-w-sm truncate text-slate-400" th:text="${claim.summary}">Summary</p>
+                            <a th:if="${claim.shipmentId}" class="mt-1 inline-flex text-xs text-slate-500 hover:text-cyan-200" th:href="@{/shipments/{id}(id=${claim.shipmentId})}" th:text="${claim.trackingNumber}">TRACK</a>
+                        </td>
+                        <td class="px-4 py-3" th:text="${claim.status}">intake</td>
+                        <td class="px-4 py-3" th:text="${claim.ownerName ?: 'Unassigned'}">Unassigned</td>
+                        <td class="px-4 py-3"><span class="rounded-full bg-slate-800 px-2 py-1" th:text="${claim.priority}">high</span></td>
+                        <td class="px-4 py-3" th:text="${claim.carrier ?: 'manual'}">dhl</td>
+                        <td class="px-4 py-3">
+                            <span th:text="${claim.carrierDeadlineAt ?: claim.customerDeadlineAt ?: 'No deadline'}">Deadline</span>
+                        </td>
+                        <td class="px-4 py-3" th:text="${claim.caseType}">delivery_exception</td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(claims)}">
+                        <td class="px-4 py-8 text-center text-slate-400" colspan="7">No claims match these filters.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+</html>

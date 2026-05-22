@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout/base :: shell('New claim', ~{::section})}">
+<section class="space-y-6">
+    <div class="rce-card space-y-3">
+        <p class="text-sm font-semibold uppercase tracking-widest text-cyan-300">Manual intake</p>
+        <h1 class="text-4xl font-bold text-white">New claim</h1>
+        <p class="max-w-3xl text-slate-300">Create a shipment if it does not already exist, then open an owned claim case for operations triage.</p>
+        <p th:if="${notice}" class="rounded-xl bg-cyan-400/10 p-4 text-sm text-cyan-200" th:text="${notice}">Notice</p>
+        <p th:if="${error}" class="rounded-xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-100" th:text="${error}">Error</p>
+    </div>
+
+    <form method="post" action="/claims/new" th:object="${claimForm}" class="rce-card grid gap-5 md:grid-cols-2">
+        <label class="block text-sm font-medium text-slate-300">Carrier
+            <select class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30" name="carrier" th:field="*{carrier}" required>
+                <option th:each="carrier : ${carriers}" th:value="${carrier}" th:text="${carrier}">manual</option>
+            </select>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Tracking number
+            <input class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30" name="trackingNumber" th:field="*{trackingNumber}" autocomplete="off" required>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Order reference
+            <input class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30" name="orderReference" th:field="*{orderReference}" autocomplete="off">
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Case type
+            <select class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30" name="caseType" th:field="*{caseType}" required>
+                <option th:each="caseType : ${caseTypes}" th:value="${caseType}" th:text="${caseType}">delivery_exception</option>
+            </select>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Priority
+            <select class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30" name="priority" th:field="*{priority}">
+                <option th:each="priority : ${priorities}" th:value="${priority}" th:text="${priority}">medium</option>
+            </select>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Assign owner
+            <select class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30" name="ownerUserId" th:field="*{ownerUserId}">
+                <option value="">Unassigned</option>
+                <option th:each="user : ${users}" th:value="${user.id}" th:text="${user.displayName + ' · ' + user.role}">Ops Admin</option>
+            </select>
+        </label>
+        <label class="block text-sm font-medium text-slate-300">Estimated amount
+            <input class="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30" name="estimatedAmount" th:field="*{estimatedAmount}" inputmode="decimal">
+        </label>
+        <label class="block text-sm font-medium text-slate-300 md:col-span-2">Customer summary
+            <textarea class="mt-2 min-h-32 w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-white focus:border-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300/30" name="summary" th:field="*{summary}" required></textarea>
+        </label>
+        <div class="md:col-span-2 flex flex-col gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p class="text-sm text-slate-400">Evidence attachment is handled on claim detail in the evidence phase.</p>
+            <button class="rounded-xl bg-cyan-300 px-6 py-3 font-semibold text-cyan-950 shadow-lg shadow-cyan-950/30 hover:bg-cyan-200 focus:outline-none focus:ring-2 focus:ring-cyan-100" type="submit">Create claim</button>
+        </div>
+    </form>
+</section>
+</html>

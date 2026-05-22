@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{layout/base :: shell('Export Center', ~{::section})}">
+<section class="space-y-6">
+    <header class="rce-card space-y-3">
+        <p class="text-sm font-semibold uppercase tracking-widest text-cyan-300">Export Center</p>
+        <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div>
+                <h1 class="text-4xl font-bold text-white">Export Center</h1>
+                <p class="mt-2 max-w-3xl text-sm text-slate-300">Generated carrier packets, downloads, and submission status for tenant-scoped claims.</p>
+            </div>
+            <a class="inline-flex rounded-xl bg-cyan-400/10 px-5 py-3 text-sm font-semibold text-cyan-100 hover:bg-cyan-400/20 focus:outline-none focus:ring-2 focus:ring-cyan-300" href="/claims">Back to claims</a>
+        </div>
+        <p th:if="${notice}" class="rounded-xl bg-cyan-400/10 p-4 text-sm text-cyan-200" th:text="${notice}">Notice</p>
+    </header>
+
+    <article class="rce-card space-y-4" aria-labelledby="export-list-heading">
+        <div class="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+            <div>
+                <h2 id="export-list-heading" class="text-2xl font-bold text-white">Generated carrier packets</h2>
+                <p class="text-sm text-slate-400">Track CSV and JSON packets from generation through carrier submission.</p>
+            </div>
+            <span class="text-sm text-slate-500" th:text="${#lists.size(exports)} + ' packets'">0 packets</span>
+        </div>
+        <div class="overflow-x-auto rounded-2xl border border-slate-800">
+            <table class="min-w-full divide-y divide-slate-800 text-left text-sm">
+                <thead class="bg-slate-950 text-xs uppercase tracking-wider text-slate-400">
+                <tr>
+                    <th class="px-4 py-3">Claim</th>
+                    <th class="px-4 py-3">Tracking</th>
+                    <th class="px-4 py-3">Carrier</th>
+                    <th class="px-4 py-3">Format</th>
+                    <th class="px-4 py-3">Submission status</th>
+                    <th class="px-4 py-3">Actions</th>
+                </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800 bg-slate-950/60">
+                <tr th:each="export : ${exports}" class="align-top">
+                    <td class="px-4 py-3"><a class="font-semibold text-cyan-100 hover:text-cyan-50" th:href="@{'/claims/' + ${export.caseId}}" th:text="${export.claimNumber}">CLM-000001</a><p class="mt-1 max-w-sm text-slate-400" th:text="${export.summary}">Summary</p></td>
+                    <td class="px-4 py-3 font-mono text-slate-200" th:text="${export.trackingNumber}">TRACK-1</td>
+                    <td class="px-4 py-3 uppercase text-slate-200" th:text="${export.carrier}">dhl</td>
+                    <td class="px-4 py-3 text-slate-200" th:text="${export.format}">csv</td>
+                    <td class="px-4 py-3"><span class="rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-cyan-100" th:text="${export.status}">generated</span><p th:if="${export.failureReason}" class="mt-2 text-xs text-rose-200" th:text="${export.failureReason}">Failure</p></td>
+                    <td class="px-4 py-3">
+                        <div class="flex min-w-52 flex-col gap-2">
+                            <a class="inline-flex justify-center rounded-xl bg-cyan-400/10 px-3 py-2 text-sm font-semibold text-cyan-100 hover:bg-cyan-400/20 focus:outline-none focus:ring-2 focus:ring-cyan-300" th:href="@{'/exports/' + ${export.id} + '/download'}">Download packet</a>
+                            <form class="flex flex-col gap-2" th:action="@{'/exports/' + ${export.id} + '/status'}" method="post" aria-label="Update export status">
+                                <label class="sr-only" th:for="${'status-' + export.id}">Submission status</label>
+                                <select class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-cyan-300" th:id="${'status-' + export.id}" name="status">
+                                    <option th:each="status : ${exportStatuses}" th:value="${status}" th:text="${status}">submitted</option>
+                                </select>
+                                <label class="sr-only" th:for="${'failure-' + export.id}">Failure reason</label>
+                                <input class="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-cyan-300" th:id="${'failure-' + export.id}" name="failureReason" placeholder="Failure reason if failed">
+                                <button class="rounded-xl bg-cyan-400 px-3 py-2 font-semibold text-cyan-950 hover:bg-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-100" type="submit">Update status</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                <tr th:if="${exports.isEmpty()}"><td colspan="6" class="px-4 py-8 text-center text-slate-400">No carrier packets have been generated yet.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </article>
+</section>
+</html>

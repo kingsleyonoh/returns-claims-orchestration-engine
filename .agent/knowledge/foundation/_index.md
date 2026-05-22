@@ -6,6 +6,14 @@
 
 | File | Summary |
 |------|---------|
+| `api-error-handling.md` | Shared Spring MVC JSON error envelope and controller validation exception handling. |
+| `common-foundation-primitives.md` | Tenant context, idempotency keys, audit events/writer seam, database locks, and tenant-scoped storage paths. |
+| `core-application-bootstrap.md` | Spring Boot base package, graceful shutdown policy, and injectable UTC clock contract. |
+| `core-environment-configuration.md` | Spring Boot and typed, validated `claims.*` runtime configuration for database, Redis, sessions, storage, optional integrations, and observability. |
+| `local-docker-compose.md` | Local Docker Compose stack for Spring Boot, PostgreSQL 16, Redis 7, health checks, and configurable host ports. |
+| `observability.md` | Readiness, Prometheus metrics, OpenTelemetry tracing configuration, and structured logging context. |
+| `tenant-context-resolution.md` | API-key and session tenant context resolution, request caching, and MVC interceptor wiring. |
+| `test-infrastructure.md` | JUnit 5/AssertJ, Testcontainers, WireMock, Playwright, and two-tenant fixture testing contracts. |
 | `EXAMPLE.md` | Template showing the expected shape — delete once a real foundation primitive exists. |
 
 ## What belongs here

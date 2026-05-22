@@ -42,7 +42,15 @@ async function makeBatch(cwd: string, config: RuntimeConfig, scope: YoloScope): 
   const items = await parseProgress(cwd);
   const scopeText = scope.mode === "count" ? `next ${scope.target}` : scope.mode === "phase" ? `phase ${scope.target}` : "full";
   const selected = selectBatch(items, config.maxBatchSize, scopeText);
-  return { number: await nextBatchNumber(cwd), items: selected, type: selected.some((item) => item.tag === "[AUDIT]") ? "audit" : "implement" };
+  return { number: await nextBatchNumber(cwd), items: selected, type: classifyBatchType(selected) };
+}
+
+export function classifyBatchType(selected: Batch["items"]): Batch["type"] {
+  return selected.length === 1 && isPhaseCloseoutAudit(selected[0]) ? "audit" : "implement";
+}
+
+function isPhaseCloseoutAudit(item: Batch["items"][number] | undefined): boolean {
+  return item?.tag === "[AUDIT]" && /^Phase\s+\d+\s+close[- ]out\b/i.test(item.title);
 }
 
 async function runImplementationAgent(cwd: string, batch: Batch, config: RuntimeConfig, context: string): Promise<BatchResult> {
