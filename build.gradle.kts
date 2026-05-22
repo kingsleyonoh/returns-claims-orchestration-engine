@@ -80,6 +80,19 @@ tasks.register<Test>("integrationTest") {
     }
 }
 
+tasks.register<Test>("tenantScopedQueriesAuditTest") {
+    description = "Verifies tenant-owned query surfaces through the two-tenant integration test suite."
+    group = "verification"
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching("*IntegrationTest")
+        excludeTestsMatching(
+            "com.klevar.claims.integration.DeliveryEventConsumerJobIntegrationTest" +
+                    ".consumesFiftyTrackingEventsWithinOneSecondForLocalThroughputTarget"
+        )
+    }
+}
+
 tasks.register<Test>("duplicateStreamClaimsAuditTest") {
     description = "Verifies duplicate Delivery Gateway stream messages do not create duplicate claims."
     group = "verification"
