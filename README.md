@@ -366,4 +366,6 @@ docker compose -f docker-compose.prod.yml up -d
 
 Set the environment variables listed in **Setup > Environment** before starting. Keep optional integration flags off until the target ecosystem services and non-production credentials exist.
 
-<!-- THEATRE_LINK -->
+---
+
+Full case study, architectural breakdown, and engineering deep-dive at [kingsleyonoh.com/projects/returns-claims-orchestration-engine](https://www.kingsleyonoh.com/projects/returns-claims-orchestration-engine)
