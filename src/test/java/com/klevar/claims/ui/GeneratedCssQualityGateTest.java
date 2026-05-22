@@ -19,4 +19,15 @@ class GeneratedCssQualityGateTest {
                         .describedAs("generated CSS line should not combine amber background and slate text utilities")
                         .isFalse());
     }
+
+    @Test
+    void generatedCssForcesDarkReadableFormControlsAcrossBrowsers() throws Exception {
+        String css = Files.readString(Path.of("src/main/resources/static/css/app.css"));
+
+        assertThat(css).contains("color-scheme:dark");
+        assertThat(css).contains("input:-webkit-autofill");
+        assertThat(css).contains("-webkit-text-fill-color:#fff");
+        assertThat(css).contains("input[type=file]::file-selector-button");
+        assertThat(css).contains("background-color:#020617");
+    }
 }

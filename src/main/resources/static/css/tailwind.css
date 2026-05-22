@@ -6,6 +6,46 @@
   --rce-surface: #0f172a;
 }
 
+@layer base {
+  input,
+  select,
+  textarea {
+    color-scheme: dark;
+    background-color: #020617;
+    color: #ffffff;
+    border-color: #334155;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #94a3b8;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  textarea:-webkit-autofill:hover,
+  textarea:-webkit-autofill:focus,
+  select:-webkit-autofill,
+  select:-webkit-autofill:hover,
+  select:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #020617 inset;
+    -webkit-text-fill-color: #fff;
+    caret-color: #fff;
+    border-color: #334155;
+  }
+
+  input[type="file"]::file-selector-button {
+    margin-right: 0.75rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background-color: rgb(34 211 238 / 0.1);
+    color: #cffafe;
+    padding: 0.5rem 0.75rem;
+  }
+}
+
 @layer components {
   .rce-card {
     @apply rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl shadow-slate-950/30;
