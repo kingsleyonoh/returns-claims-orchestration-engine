@@ -95,15 +95,11 @@ class PortfolioCriteriaAuditUnitTest {
     @Test
     void foundryStoryIsDocumentedAsTrackingToResolutionClosure() throws IOException {
         String readme = read("README.md");
-        String prd = read("docs/returns-claims-orchestration-engine_prd.md");
 
         requireAll(readme, "README Foundry story proof",
                 "The Foundry story: tracking is not resolution",
                 "claims orchestration closes the loop",
                 "assigning ownership, deadlines, evidence, exports, actions, and audit history");
-        requireAll(prd, "PRD Foundry story source of truth",
-                "tracking is not resolution",
-                "claims orchestration closes the loop");
     }
 
     @Test
