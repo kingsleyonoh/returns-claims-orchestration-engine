@@ -185,6 +185,13 @@ curl -H "X-API-Key: <generated-api-key>" http://localhost:8080/api/tenants/me
 curl -H "X-API-Key: <generated-api-key>" http://localhost:8080/api/claims
 ```
 
+## Portfolio criteria
+
+- Adds Java/Spring Boot to the portfolio with a Java 21 / Spring Boot 3.4 Gradle application and production Spring Boot entrypoint.
+- Gives the Delivery Gateway its first downstream operational consumer: the `delivery-event-consumer` reads Redis `tracking:events` with consumer group `returns-claims-engine`, turns exception statuses into owned cases, and can backfill through Delivery Gateway REST APIs.
+- Connects to four shipped public ecosystem systems: Delivery Gateway, Notification Hub, Workflow Engine, and Dispute Workbench.
+- The Foundry story: tracking is not resolution; claims orchestration closes the loop by assigning ownership, deadlines, evidence, exports, actions, and audit history.
+
 ## Operating guardrails
 
 - Every tenant-owned table and query is tenant-scoped.
@@ -192,4 +199,3 @@ curl -H "X-API-Key: <generated-api-key>" http://localhost:8080/api/claims
 - Optional Notification Hub, Workflow Engine, and Dispute Workbench connectors must stay disabled unless configured.
 - Tracking-event ingestion is idempotent.
 - Carrier-specific policy belongs behind `CarrierClaimPolicyRegistry`, not controllers or templates.
-- The Foundry story: tracking is not resolution; claims orchestration closes the loop by assigning ownership, deadlines, evidence, exports, actions, and audit history.

@@ -102,6 +102,26 @@ tasks.register<Test>("duplicateStreamClaimsAuditTest") {
     }
 }
 
+tasks.register<Test>("portfolioCriteriaAuditTest") {
+    description = "Verifies PRD portfolio criteria: Java/Spring Boot, Delivery Gateway consumer, ecosystem edges, and Foundry story."
+    group = "verification"
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching("com.klevar.claims.PortfolioCriteriaAuditUnitTest")
+        includeTestsMatching("com.klevar.claims.integration.DeliveryEventConsumerJobIntegrationTest")
+        includeTestsMatching("com.klevar.claims.integration.DeliveryGatewayRedisStreamClientIntegrationTest")
+        includeTestsMatching("com.klevar.claims.integration.DeliveryGatewayRestClientIntegrationTest")
+        includeTestsMatching("com.klevar.claims.notification.NotificationHubEventMappingIntegrationTest")
+        includeTestsMatching("com.klevar.claims.notification.NotificationOutboxDispatcherIntegrationTest")
+        includeTestsMatching("com.klevar.claims.workflow.WorkflowTriggerDispatcherIntegrationTest")
+        includeTestsMatching("com.klevar.claims.integration.DisputeWorkbenchIntegrationTest")
+        excludeTestsMatching(
+            "com.klevar.claims.integration.DeliveryEventConsumerJobIntegrationTest" +
+                    ".consumesFiftyTrackingEventsWithinOneSecondForLocalThroughputTarget"
+        )
+    }
+}
+
 tasks.register<Test>("integrationDisabledCoreTest") {
     description = "Runs the full core test suite with optional portfolio integrations forced off."
     group = "verification"
