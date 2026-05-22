@@ -115,6 +115,23 @@ class DeliveryEventConsumerJobIntegrationTest {
     }
 
     @Test
+    void duplicateRedisStreamMessagesWithSameSourceEventDoNotCreateDuplicateClaims() {
+        TenantRegistrationResult tenant = registerTenant("consumer-duplicate-stream");
+        enableIntegration(tenant.tenantId(), "delivery-gateway");
+        addTrackingEvent(tenant.tenantId(), "gateway-duplicate-event", "exception");
+        addTrackingEvent(tenant.tenantId(), "gateway-duplicate-event", "exception");
+
+        int processed = job.pollOnce();
+
+        assertThat(processed).isEqualTo(2);
+        assertThat(countRows("shipment_events", tenant.tenantId())).isEqualTo(1);
+        assertThat(countRows("claim_cases", tenant.tenantId())).isEqualTo(1);
+        assertThat(deliveryExceptionClaims(tenant.tenantId())).isEqualTo(1);
+        assertThat(pendingMessageCount()).isZero();
+        assertThat(job.pollOnce()).isZero();
+    }
+
+    @Test
     void consumesFiftyTrackingEventsWithinOneSecondForLocalThroughputTarget() {
         TenantRegistrationResult tenant = registerTenant("consumer-throughput");
         enableIntegration(tenant.tenantId(), "delivery-gateway");
@@ -236,6 +253,13 @@ class DeliveryEventConsumerJobIntegrationTest {
     private String currentStatus(UUID tenantId, String trackingNumber) {
         return jdbcTemplate.queryForObject("select current_status from shipments where tenant_id=? and tracking_number=?",
                 String.class, tenantId, trackingNumber);
+    }
+
+    private int deliveryExceptionClaims(UUID tenantId) {
+        return jdbcTemplate.queryForObject("""
+                select count(*) from claim_cases
+                where tenant_id=? and case_type='delivery_exception'
+                """, Integer.class, tenantId);
     }
 
     private long pendingMessageCount() {

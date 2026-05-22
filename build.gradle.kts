@@ -80,6 +80,15 @@ tasks.register<Test>("integrationTest") {
     }
 }
 
+tasks.register<Test>("duplicateStreamClaimsAuditTest") {
+    description = "Verifies duplicate Delivery Gateway stream messages do not create duplicate claims."
+    group = "verification"
+    useJUnitPlatform()
+    filter {
+        includeTestsMatching("com.klevar.claims.integration.DeliveryEventConsumerJobIntegrationTest")
+    }
+}
+
 tasks.register<Test>("integrationDisabledCoreTest") {
     description = "Runs the full core test suite with optional portfolio integrations forced off."
     group = "verification"
