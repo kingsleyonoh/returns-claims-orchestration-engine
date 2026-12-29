@@ -2,6 +2,8 @@ package com.klevar.claims.export;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -16,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.klevar.claims.claim.ClaimCase;
 import com.klevar.claims.claim.ClaimQueryService;
 import com.klevar.claims.common.api.ErrorSanitizer;
+import com.klevar.claims.common.api.TenantResourceNotFoundException;
 import com.klevar.claims.common.tenant.TenantContext;
 import com.klevar.claims.observability.ObservabilityMetrics;
 
@@ -104,7 +107,8 @@ public class CarrierExportService {
             case "submitted" -> repository.markSubmitted(tenantContext, export.id(), Instant.now(clock));
             case "failed" -> {
                 metrics.recordExportFailed(export.format());
-                yield repository.markFailed(tenantContext, export.id(), truncate(command.failureReason()),
+                String sanitizedReason = ErrorSanitizer.sanitize(command.failureReason(), "Export generation failed");
+                yield repository.markFailed(tenantContext, export.id(), truncate(sanitizedReason),
                         Instant.now(clock));
             }
             case "canceled" -> repository.markCanceled(tenantContext, export.id(), Instant.now(clock));
@@ -123,11 +127,15 @@ public class CarrierExportService {
             throw new IllegalArgumentException("Export packet is not available for download");
         }
         Path path = packetService.resolveContainedExportPath(tenantContext.tenantId(), export.filePath());
-        if (!Files.isRegularFile(path)) {
-            throw new IllegalArgumentException("Export packet file is missing");
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            throw new TenantResourceNotFoundException("Export packet file is missing");
         }
         String mediaType = "csv".equals(export.format()) ? "text/csv" : "application/json";
-        return new ExportDownload(export.id() + "." + export.format(), mediaType, Files.readAllBytes(path));
+        try {
+            return new ExportDownload(export.id() + "." + export.format(), mediaType, Files.readAllBytes(path));
+        } catch (NoSuchFileException ex) {
+            throw new TenantResourceNotFoundException("Export packet file is missing");
+        }
     }
 
     private static String normalizeFormat(String value) {

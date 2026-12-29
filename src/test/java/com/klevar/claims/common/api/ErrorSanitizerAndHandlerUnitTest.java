@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -52,6 +54,46 @@ class ErrorSanitizerAndHandlerUnitTest {
         assertThat(sanitized).doesNotContain("/var/storage/file.csv");
         assertThat(sanitized).doesNotContain("\n");
         assertThat(sanitized).contains("[REDACTED]").contains("[PATH]");
+    }
+
+    @Test
+    void sanitizesJsonQuotedSecretsAtSignUrlPasswordsOnlyPassUrlsAndAllControlChars() throws Exception {
+        ObjectMapper objectMapper = new ObjectMapper();
+
+        String jsonKey = ErrorSanitizer.sanitize("{\"api_key\":\"supersecret123\"}", "fallback");
+        assertThat(jsonKey).doesNotContain("supersecret123");
+        JsonNode parsedKey = objectMapper.readTree(jsonKey);
+        assertThat(parsedKey.get("api_key").asText()).isEqualTo("[REDACTED]");
+
+        String jsonToken = ErrorSanitizer.sanitize("{\"token\": \"abc.def.ghi\", \"ok\": \"yes\"}", "fallback");
+        assertThat(jsonToken).doesNotContain("abc.def.ghi");
+        JsonNode parsedToken = objectMapper.readTree(jsonToken);
+        assertThat(parsedToken.get("token").asText()).isEqualTo("[REDACTED]");
+        assertThat(parsedToken.get("ok").asText()).isEqualTo("yes");
+
+        String singleQuoted = ErrorSanitizer.sanitize("{'password': 'my-secret-value'}", "fallback");
+        assertThat(singleQuoted).doesNotContain("my-secret-value").contains("'[REDACTED]'");
+
+        String atInPassword = ErrorSanitizer.sanitize(
+                "Connection failed for redis://user:p@ssword@redis.internal:6379/0", "fallback");
+        assertThat(atInPassword)
+                .isEqualTo("Connection failed for redis://[REDACTED]@redis.internal:6379/0")
+                .doesNotContain("ssword");
+
+        String onlyPass = ErrorSanitizer.sanitize("redis://:onlypass@host", "fallback");
+        assertThat(onlyPass)
+                .isEqualTo("redis://[REDACTED]@host")
+                .doesNotContain("onlypass");
+
+        String controlChars = ErrorSanitizer.sanitize("bad\u0000input\u001B[31mred\u007Fend\r\n\tmore", "fallback");
+        assertThat(controlChars)
+                .doesNotContain("\u0000")
+                .doesNotContain("\u001B")
+                .doesNotContain("\u007F")
+                .doesNotContain("\r")
+                .doesNotContain("\n")
+                .doesNotContain("\t")
+                .contains("bad input [31mred end more");
     }
 
     @Test

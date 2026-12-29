@@ -2,9 +2,12 @@ package com.klevar.claims.export;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import com.klevar.claims.claim.ClaimCase;
+import com.klevar.claims.common.api.TenantResourceNotFoundException;
 import com.klevar.claims.common.storage.StorageCategory;
 import com.klevar.claims.common.storage.StoragePathResolver;
 import com.klevar.claims.common.tenant.TenantContext;
@@ -60,6 +64,12 @@ public class CarrierExportPacketService {
     }
 
     public Path resolveContainedExportPath(UUID tenantId, String filePath) {
+        return resolveContainedExportPath(
+                tenantId, filePath, Files::isSymbolicLink, CarrierExportPacketService::toRealPathOrNotFound);
+    }
+
+    Path resolveContainedExportPath(UUID tenantId, String filePath,
+            Predicate<Path> symlinkCheck, UnaryOperator<Path> realPathResolver) {
         if (tenantId == null || filePath == null || filePath.isBlank()) {
             throw new IllegalArgumentException("Export packet is not available for download");
         }
@@ -70,10 +80,39 @@ public class CarrierExportPacketService {
                 .toAbsolutePath()
                 .normalize();
         Path candidate = Path.of(filePath).toAbsolutePath().normalize();
-        if (!candidate.startsWith(tenantExportsRoot)) {
+        if (!candidate.startsWith(tenantExportsRoot) || candidate.equals(tenantExportsRoot)) {
             throw new IllegalArgumentException("Export packet path is outside tenant storage root");
         }
-        return candidate;
+        if (symlinkCheck.test(tenantExportsRoot) || symlinkCheck.test(candidate)) {
+            throw new IllegalArgumentException("Export packet path is outside tenant storage root");
+        }
+        Path current = tenantExportsRoot;
+        for (Path part : tenantExportsRoot.relativize(candidate)) {
+            current = current.resolve(part);
+            if (symlinkCheck.test(current)) {
+                throw new IllegalArgumentException("Export packet path is outside tenant storage root");
+            }
+        }
+        Path realStorageRoot = realPathResolver.apply(storagePathResolver.storageRoot());
+        Path realRoot = realPathResolver.apply(tenantExportsRoot);
+        if (!realRoot.startsWith(realStorageRoot)) {
+            throw new IllegalArgumentException("Export packet path is outside tenant storage root");
+        }
+        Path realCandidate = realPathResolver.apply(candidate);
+        if (!realCandidate.startsWith(realRoot) || realCandidate.equals(realRoot)) {
+            throw new IllegalArgumentException("Export packet path is outside tenant storage root");
+        }
+        return realCandidate;
+    }
+
+    private static Path toRealPathOrNotFound(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (NoSuchFileException ex) {
+            throw new TenantResourceNotFoundException("Export packet file is missing");
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("Export packet path cannot be resolved");
+        }
     }
 
     public String carrierFor(TenantContext tenantContext, ClaimCase claim) {

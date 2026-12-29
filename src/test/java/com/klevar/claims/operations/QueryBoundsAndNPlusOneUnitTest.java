@@ -83,7 +83,8 @@ class QueryBoundsAndNPlusOneUnitTest {
 
         ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
         verify(jdbcTemplate).query(sqlCaptor.capture(), any(RowMapper.class), eq(tenantId), any(), eq(100), any(), eq(tenantId));
-        assertThat(sqlCaptor.getValue().toLowerCase()).contains("with stale as", "update claim_cases", "returning", "limit ?");
+        assertThat(sqlCaptor.getValue().toLowerCase())
+                .contains("with stale as", "update claim_cases", "returning", "limit ?", "for update skip locked");
     }
 
     @Test

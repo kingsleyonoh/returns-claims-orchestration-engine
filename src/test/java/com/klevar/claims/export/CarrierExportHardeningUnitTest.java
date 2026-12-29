@@ -10,6 +10,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -25,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.klevar.claims.claim.ClaimCase;
 import com.klevar.claims.claim.ClaimQueryService;
+import com.klevar.claims.common.api.TenantResourceNotFoundException;
 import com.klevar.claims.common.storage.StorageCategory;
 import com.klevar.claims.common.storage.StoragePathResolver;
 import com.klevar.claims.common.tenant.TenantContext;
@@ -36,23 +39,127 @@ class CarrierExportHardeningUnitTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
-    void resolveContainedExportPathBlocksPathsOutsideTenantExportsRoot(@TempDir Path tempDir) {
+    void resolveContainedExportPathBlocksTraversalSiblingPrefixSymlinksAndMapsMissingToNotFound(@TempDir Path tempDir)
+            throws IOException {
         StoragePathResolver resolver = new StoragePathResolver(tempDir);
         CarrierExportPacketService packetService = new CarrierExportPacketService(
                 mock(JdbcTemplate.class), new CarrierExportCsvBuilder(), resolver, objectMapper);
         UUID tenantA = UUID.randomUUID();
         UUID tenantB = UUID.randomUUID();
         Path validPath = resolver.resolveTenantPath(tenantA, StorageCategory.EXPORTS, "exp-1.csv");
-        Path tenantBPath = resolver.resolveTenantPath(tenantB, StorageCategory.EXPORTS, "exp-1.csv");
-        Path outsidePath = tempDir.resolve("outside.txt").toAbsolutePath().normalize();
+        Files.createDirectories(validPath.getParent());
+        Files.writeString(validPath, "claim_number\nCLM-1\n");
 
-        assertThat(packetService.resolveContainedExportPath(tenantA, validPath.toString())).isEqualTo(validPath);
+        Path tenantBPath = resolver.resolveTenantPath(tenantB, StorageCategory.EXPORTS, "exp-1.csv");
+        Files.createDirectories(tenantBPath.getParent());
+        Files.writeString(tenantBPath, "secret-tenant-b");
+
+        Path outsidePath = tempDir.resolve("outside.txt").toAbsolutePath().normalize();
+        Files.writeString(outsidePath, "outside-secret");
+
+        Path siblingPrefixPath = tempDir.resolve("tenants")
+                .resolve(tenantA.toString())
+                .resolve("exports_evil")
+                .resolve("leak.csv")
+                .toAbsolutePath()
+                .normalize();
+        Files.createDirectories(siblingPrefixPath.getParent());
+        Files.writeString(siblingPrefixPath, "sibling-secret");
+
+        Path dotDotPath = validPath.getParent().resolve("../exports_evil/leak.csv");
+        Path nestedDotDotPath = validPath.getParent().resolve("sub/../../outside.txt");
+        Path missingValidPath = resolver.resolveTenantPath(tenantA, StorageCategory.EXPORTS, "missing.csv");
+
+        assertThat(packetService.resolveContainedExportPath(tenantA, validPath.toString()))
+                .isEqualTo(validPath.toRealPath());
         assertThatThrownBy(() -> packetService.resolveContainedExportPath(tenantA, tenantBPath.toString()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("outside tenant storage root");
         assertThatThrownBy(() -> packetService.resolveContainedExportPath(tenantA, outsidePath.toString()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("outside tenant storage root");
+        assertThatThrownBy(() -> packetService.resolveContainedExportPath(tenantA, siblingPrefixPath.toString()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("outside tenant storage root");
+        assertThatThrownBy(() -> packetService.resolveContainedExportPath(tenantA, dotDotPath.toString()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("outside tenant storage root");
+        assertThatThrownBy(() -> packetService.resolveContainedExportPath(tenantA, nestedDotDotPath.toString()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("outside tenant storage root");
+        assertThatThrownBy(() -> packetService.resolveContainedExportPath(tenantA, missingValidPath.toString()))
+                .isInstanceOf(TenantResourceNotFoundException.class)
+                .hasMessageContaining("missing");
+
+        Path symlinkPath = validPath.getParent().resolve("escape-link.csv");
+        boolean symlinkCreated = false;
+        try {
+            Files.createSymbolicLink(symlinkPath, outsidePath);
+            symlinkCreated = true;
+        } catch (UnsupportedOperationException | FileSystemException | SecurityException ignored) {
+            // Windows environments without Developer Mode or symlink privilege cannot create OS symlinks
+        }
+        if (symlinkCreated) {
+            assertThatThrownBy(() -> packetService.resolveContainedExportPath(tenantA, symlinkPath.toString()))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("outside tenant storage root");
+        }
+
+        // Deterministic symlink and real-path escape verification (runs on all OSes, including unprivileged Windows)
+        assertThatThrownBy(() -> packetService.resolveContainedExportPath(
+                tenantA, validPath.toString(), p -> p.equals(validPath), p -> p))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("outside tenant storage root");
+
+        Path realOutside = outsidePath.toRealPath();
+        assertThatThrownBy(() -> packetService.resolveContainedExportPath(
+                tenantA, validPath.toString(), p -> false, p -> p.equals(validPath) ? realOutside : p))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("outside tenant storage root");
+    }
+
+    @Test
+    void downloadMapsMissingExportFileToNotFoundAndUpdateStatusSanitizesFailureReason(@TempDir Path tempDir) {
+        ClaimQueryService claimQueryService = mock(ClaimQueryService.class);
+        CarrierExportRepository repository = mock(CarrierExportRepository.class);
+        StoragePathResolver resolver = new StoragePathResolver(tempDir);
+        CarrierExportPacketService packetService = new CarrierExportPacketService(
+                mock(JdbcTemplate.class), new CarrierExportCsvBuilder(), resolver, objectMapper);
+        ObservabilityMetrics metrics = mock(ObservabilityMetrics.class);
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+        UUID tenantId = UUID.randomUUID();
+        UUID claimId = UUID.randomUUID();
+        UUID exportId = UUID.randomUUID();
+        TenantContext tenant = TenantContext.api(tenantId, "acme", "Acme");
+        Path missingPath = resolver.resolveTenantPath(tenantId, StorageCategory.EXPORTS, exportId + ".csv");
+        CarrierExport generated = new CarrierExport(exportId, tenantId, claimId, "dhl", "csv", "generated",
+                missingPath.toString(), "{}", null, null, NOW, NOW);
+
+        when(repository.get(tenant, exportId)).thenReturn(generated);
+        when(repository.markFailed(eq(tenant), eq(exportId), any(), eq(NOW))).thenReturn(1);
+
+        CarrierExportService service = new CarrierExportService(
+                claimQueryService, repository, packetService, clock, metrics);
+
+        assertThatThrownBy(() -> service.download(tenant, exportId))
+                .isInstanceOf(TenantResourceNotFoundException.class)
+                .hasMessageContaining("missing");
+
+        service.updateStatus(tenant, exportId, new CarrierExportService.UpdateStatusCommand(
+                "failed",
+                "Rejected with {\"api_key\":\"super-secret\"} at /var/storage/packet.csv\r\nredis://u:p@ss@host:6379/0"));
+
+        ArgumentCaptor<String> reasonCaptor = ArgumentCaptor.forClass(String.class);
+        verify(repository).markFailed(eq(tenant), eq(exportId), reasonCaptor.capture(), eq(NOW));
+        assertThat(reasonCaptor.getValue())
+                .doesNotContain("super-secret")
+                .doesNotContain("/var/storage/packet.csv")
+                .doesNotContain("p@ss")
+                .doesNotContain("\r")
+                .doesNotContain("\n")
+                .contains("[REDACTED]")
+                .contains("[PATH]");
     }
 
     @Test
@@ -96,18 +203,36 @@ class CarrierExportHardeningUnitTest {
     }
 
     @Test
-    void csvBuilderNeutralizesTabAndCarriageReturnFormulas() {
+    void csvBuilderNeutralizesWhitespaceAndControlPrefixedFormulas() {
         CarrierExportCsvBuilder builder = new CarrierExportCsvBuilder();
         ObjectNode snapshot = objectMapper.createObjectNode();
         snapshot.put("carrier", "dhl");
-        snapshot.putObject("claim").put("claimNumber", "CLM-1").put("summary", "\t=1+1");
-        snapshot.putObject("shipment").put("trackingNumber", "\r+SUM(A1:A2)");
+        snapshot.putObject("claim")
+                .put("claimNumber", "\n=1+1")
+                .put("summary", " =1+1");
+        snapshot.putObject("shipment")
+                .put("trackingNumber", "  +CMD|' /C calc'!A0")
+                .put("currentStatus", "\t=SUM(A1:A2)");
         snapshot.putObject("amounts").put("currency", "USD");
-        snapshot.putObject("tenantContact").put("displayName", "Acme").put("contactEmail", "a@b.example");
+        snapshot.putObject("tenantContact")
+                .put("displayName", "\r+SUM(A1:A2)")
+                .put("contactEmail", "  plain-text");
 
         String csv = builder.csv(snapshot);
 
-        assertThat(csv).contains("'\t=1+1");
+        assertThat(csv).contains("\"'\n=1+1\"");
+        assertThat(csv).contains(",' =1+1,");
+        assertThat(csv).contains(",'  +CMD|' /C calc'!A0,");
         assertThat(csv).contains("\"'\r+SUM(A1:A2)\"");
+        assertThat(csv).contains(",  plain-text\n");
+
+        ObjectNode tabSnapshot = objectMapper.createObjectNode();
+        tabSnapshot.put("carrier", "dhl");
+        tabSnapshot.putObject("claim").put("claimNumber", "CLM-2").put("summary", "\t=SUM(A1:A2)");
+        tabSnapshot.putObject("shipment").put("trackingNumber", "TRK-2");
+        tabSnapshot.putObject("amounts").put("currency", "USD");
+        tabSnapshot.putObject("tenantContact").put("displayName", "Acme").put("contactEmail", "a@b.example");
+
+        assertThat(builder.csv(tabSnapshot)).contains(",'\t=SUM(A1:A2),");
     }
 }

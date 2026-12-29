@@ -187,7 +187,7 @@ public class ApiExceptionHandler {
             throw exception;
         }
         LOGGER.error("Unhandled exception on path {}: {}",
-                requestPath(request),
+                ErrorSanitizer.sanitize(requestPath(request), "unknown"),
                 ErrorSanitizer.safeExceptionMessage(exception, exception.getClass().getSimpleName()));
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An unexpected error occurred", request);
     }

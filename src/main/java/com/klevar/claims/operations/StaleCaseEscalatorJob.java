@@ -104,6 +104,7 @@ public class StaleCaseEscalatorJob {
                       and priority <> 'urgent' and updated_at <= ?
                     order by updated_at asc, id asc
                     limit ?
+                    for update skip locked
                 )
                 update claim_cases c
                 set priority = 'urgent', updated_at = ?

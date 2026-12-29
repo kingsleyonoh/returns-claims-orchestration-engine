@@ -9,13 +9,13 @@ public final class ErrorSanitizer {
     private static final Pattern API_KEY_TOKEN = Pattern.compile("\\brce_[A-Za-z0-9_-]{8,}\\b");
     private static final Pattern BEARER_TOKEN = Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+");
     private static final Pattern KEY_VALUE_SECRET = Pattern.compile(
-            "(?i)\\b(api[_-]?key|x-api-key|secret|password|passwd|pepper|token|authorization)\\b\\s*([:=])\\s*([^\\s,;\"'}]+)");
-    private static final Pattern URL_CREDENTIALS = Pattern.compile("([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\\s@]+)@");
+            "(?i)([\"']?)\\b(api[_-]?key|x-api-key|secret|password|passwd|pepper|token|authorization)\\b([\"']?)\\s*([:=])\\s*([\"']?)([^\"',;\\s}]+)([\"']?)");
+    private static final Pattern URL_CREDENTIALS = Pattern.compile("([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\\s]+)@");
     private static final Pattern JDBC_URL = Pattern.compile("jdbc:[a-zA-Z0-9+.-]+://[^\\s\"']+");
     private static final Pattern WINDOWS_PATH = Pattern.compile("[A-Za-z]:\\\\[^\\s\"']+");
     private static final Pattern UNIX_INTERNAL_PATH = Pattern.compile(
             "(?<![A-Za-z0-9_])/(?:app|var|tmp|home|etc|usr|opt|Users)/[^\\s\"']+");
-    private static final Pattern CONTROL_WHITESPACE = Pattern.compile("[\\r\\n\\t]+");
+    private static final Pattern CONTROL_WHITESPACE = Pattern.compile("[\\x00-\\x1F\\x7F]+");
 
     private ErrorSanitizer() {
     }
@@ -31,8 +31,8 @@ public final class ErrorSanitizer {
         String sanitized = CONTROL_WHITESPACE.matcher(message).replaceAll(" ").strip();
         sanitized = API_KEY_TOKEN.matcher(sanitized).replaceAll("[REDACTED]");
         sanitized = BEARER_TOKEN.matcher(sanitized).replaceAll("Bearer [REDACTED]");
-        sanitized = KEY_VALUE_SECRET.matcher(sanitized).replaceAll("$1$2[REDACTED]");
         sanitized = URL_CREDENTIALS.matcher(sanitized).replaceAll("$1[REDACTED]@");
+        sanitized = KEY_VALUE_SECRET.matcher(sanitized).replaceAll("$1$2$3$4$5[REDACTED]$7");
         sanitized = JDBC_URL.matcher(sanitized).replaceAll("jdbc:[REDACTED]");
         sanitized = WINDOWS_PATH.matcher(sanitized).replaceAll("[PATH]");
         sanitized = UNIX_INTERNAL_PATH.matcher(sanitized).replaceAll("[PATH]");

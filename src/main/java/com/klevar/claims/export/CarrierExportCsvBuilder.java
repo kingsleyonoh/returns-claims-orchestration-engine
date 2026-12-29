@@ -47,6 +47,16 @@ class CarrierExportCsvBuilder {
     }
 
     private static String neutralizeFormula(String value) {
-        return !value.isEmpty() && "=+-@\t\r".indexOf(value.charAt(0)) >= 0 ? "'" + value : value;
+        if (value.isEmpty()) {
+            return value;
+        }
+        if ("\t\r\n".indexOf(value.charAt(0)) >= 0) {
+            return "'" + value;
+        }
+        String trimmed = value.stripLeading();
+        if (!trimmed.isEmpty() && "=+-@".indexOf(trimmed.charAt(0)) >= 0) {
+            return "'" + value;
+        }
+        return value;
     }
 }

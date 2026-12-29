@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -56,6 +57,16 @@ class WorkflowEngineTriggerClientHardeningUnitTest {
         assertThatThrownBy(() -> traversal.trigger(trigger))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("invalid path characters");
+
+        for (String invalidId : List.of(".", "..", "/admin/delete", "foo/bar", "foo\\bar",
+                "%2e%2e", "a..b", "id?x=1", "id#frag", "id\t1", "id\r\n", " wf-1", "a".repeat(129))) {
+            WorkflowEngineTriggerClient invalidClient = new WorkflowEngineTriggerClient(
+                    new ClaimsRuntimeProperties.WorkflowEngine(true, wireMock.baseUrl(), "key", invalidId, "wf-2"));
+            assertThatThrownBy(() -> invalidClient.trigger(trigger))
+                    .as("workflowId '%s' should be rejected", invalidId)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("invalid path characters");
+        }
 
         WorkflowEngineTriggerClient redirectClient = new WorkflowEngineTriggerClient(
                 new ClaimsRuntimeProperties.WorkflowEngine(true, wireMock.baseUrl(), "secret-key", "wf-1", "wf-2"),

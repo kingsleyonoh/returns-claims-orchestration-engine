@@ -3,6 +3,7 @@ package com.klevar.claims.workflow;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -17,6 +18,7 @@ import com.klevar.claims.common.http.EcosystemHttpClientFactory;
 public class WorkflowEngineTriggerClient {
 
     private static final String API_KEY_HEADER = "X-API-Key";
+    private static final Pattern SAFE_WORKFLOW_ID = Pattern.compile("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\z");
 
     private final ClaimsRuntimeProperties.WorkflowEngine properties;
     private final RestClient restClient;
@@ -69,23 +71,28 @@ public class WorkflowEngineTriggerClient {
     private String workflowId(String triggerType) {
         String normalized = requireText(triggerType, "triggerType");
         if ("deadline_escalation".equals(normalized)) {
-            return requireText(properties.deadlineEscalationId(), "deadlineEscalationId");
+            return requireWorkflowId(properties.deadlineEscalationId(), "deadlineEscalationId");
         }
         if ("resolution_action".equals(normalized)) {
-            return requireText(properties.resolutionActionId(), "resolutionActionId");
+            return requireWorkflowId(properties.resolutionActionId(), "resolutionActionId");
         }
         throw new IllegalArgumentException("Unsupported workflow trigger type");
     }
 
     private String workflowPath(String workflowId) {
-        if (workflowId.contains("..") || workflowId.contains("?") || workflowId.contains("#")
-                || workflowId.contains("\\") || workflowId.contains(" ")) {
+        if (workflowId == null || workflowId.isBlank()
+                || workflowId.contains("..")
+                || !SAFE_WORKFLOW_ID.matcher(workflowId).matches()) {
             throw new IllegalArgumentException("workflowId contains invalid path characters");
         }
-        if (workflowId.startsWith("/")) {
-            return workflowId;
-        }
         return "/api/workflows/" + workflowId + "/executions";
+    }
+
+    private static String requireWorkflowId(String value, String field) {
+        if (!hasText(value)) {
+            throw new IllegalArgumentException(field + " is required");
+        }
+        return value;
     }
 
     private static String requireText(String value, String field) {
