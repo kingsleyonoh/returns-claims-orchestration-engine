@@ -9,6 +9,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.klevar.claims.claim.ClaimCase;
 import com.klevar.claims.claim.ClaimQueryService;
+import com.klevar.claims.common.api.ErrorSanitizer;
 import com.klevar.claims.common.lock.DatabaseLockManager;
 import com.klevar.claims.common.tenant.TenantContext;
 
@@ -64,6 +65,6 @@ public class EvidencePacketBuilderJob {
     }
 
     private static String safeMessage(Exception ex) {
-        return ex.getMessage() == null || ex.getMessage().isBlank() ? ex.getClass().getSimpleName() : ex.getMessage();
+        return ErrorSanitizer.safeExceptionMessage(ex, ex.getClass().getSimpleName());
     }
 }

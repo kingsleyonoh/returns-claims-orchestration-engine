@@ -26,6 +26,7 @@ public class ClaimQueryService {
     private static final Set<String> DEADLINES = Set.of("overdue", "due_24h", "due_7d", "no_deadline",
             "carrier", "customer");
     private static final int FIRST_PAINT_QUEUE_LIMIT = 100;
+    static final int DEFAULT_LIST_LIMIT = 500;
 
     private final JdbcTemplate jdbcTemplate;
     private final ClaimQueueSqlBuilder queueSqlBuilder;
@@ -40,8 +41,9 @@ public class ClaimQueryService {
 
     public List<ClaimCase> list(TenantContext tenantContext) {
         requireTenant(tenantContext);
-        return jdbcTemplate.query(baseClaimSql() + " where tenant_id = ? order by updated_at desc, created_at desc",
-                (rs, rowNum) -> map(rs), tenantContext.tenantId());
+        return jdbcTemplate.query(
+                baseClaimSql() + " where tenant_id = ? order by updated_at desc, created_at desc limit ?",
+                (rs, rowNum) -> map(rs), tenantContext.tenantId(), DEFAULT_LIST_LIMIT);
     }
 
     public ClaimCase get(TenantContext tenantContext, UUID id) {
@@ -82,7 +84,7 @@ public class ClaimQueryService {
     }
 
     private ClaimQueueSqlBuilder.SqlParts queueSql(UUID tenantId, ClaimQueueFilter filter) {
-        return queueSql(tenantId, filter, null);
+        return queueSql(tenantId, filter, DEFAULT_LIST_LIMIT);
     }
 
     private ClaimQueueSqlBuilder.SqlParts queueSql(UUID tenantId, ClaimQueueFilter filter, Integer limit) {

@@ -1,19 +1,24 @@
 package com.klevar.claims.workflow;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
 import com.klevar.claims.common.config.ClaimsRuntimeProperties;
+import com.klevar.claims.common.http.EcosystemHttpClientFactory;
 
 @Service
 public class WorkflowEngineTriggerClient {
+
+    private static final String API_KEY_HEADER = "X-API-Key";
+    private static final Pattern SAFE_WORKFLOW_ID = Pattern.compile("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\z");
 
     private final ClaimsRuntimeProperties.WorkflowEngine properties;
     private final RestClient restClient;
@@ -24,20 +29,24 @@ public class WorkflowEngineTriggerClient {
     }
 
     WorkflowEngineTriggerClient(ClaimsRuntimeProperties.WorkflowEngine properties) {
+        this(properties, EcosystemHttpClientFactory.DEFAULT_CONNECT_TIMEOUT,
+                EcosystemHttpClientFactory.DEFAULT_READ_TIMEOUT);
+    }
+
+    WorkflowEngineTriggerClient(ClaimsRuntimeProperties.WorkflowEngine properties,
+            Duration connectTimeout, Duration readTimeout) {
         if (properties == null) {
             throw new IllegalArgumentException("workflow engine properties are required");
         }
         this.properties = properties;
-        RestClient.Builder builder = RestClient.builder()
-                .requestFactory(new SimpleClientHttpRequestFactory())
-                .baseUrl(trimTrailingSlash(properties.url()));
-        if (hasText(properties.apiKey())) {
-            builder.defaultHeader("X-API-Key", properties.apiKey());
-        }
-        this.restClient = builder.build();
+        this.restClient = EcosystemHttpClientFactory.build(
+                properties.url(), API_KEY_HEADER, properties.apiKey(), connectTimeout, readTimeout);
     }
 
     public TriggerResponse trigger(WorkflowTrigger trigger) {
+        if (!Boolean.TRUE.equals(properties.enabled())) {
+            throw new IllegalStateException("workflow engine integration is disabled");
+        }
         if (trigger == null) {
             throw new IllegalArgumentException("trigger is required");
         }
@@ -62,26 +71,28 @@ public class WorkflowEngineTriggerClient {
     private String workflowId(String triggerType) {
         String normalized = requireText(triggerType, "triggerType");
         if ("deadline_escalation".equals(normalized)) {
-            return requireText(properties.deadlineEscalationId(), "deadlineEscalationId");
+            return requireWorkflowId(properties.deadlineEscalationId(), "deadlineEscalationId");
         }
         if ("resolution_action".equals(normalized)) {
-            return requireText(properties.resolutionActionId(), "resolutionActionId");
+            return requireWorkflowId(properties.resolutionActionId(), "resolutionActionId");
         }
         throw new IllegalArgumentException("Unsupported workflow trigger type");
     }
 
     private String workflowPath(String workflowId) {
-        if (workflowId.startsWith("/")) {
-            return workflowId;
+        if (workflowId == null || workflowId.isBlank()
+                || workflowId.contains("..")
+                || !SAFE_WORKFLOW_ID.matcher(workflowId).matches()) {
+            throw new IllegalArgumentException("workflowId contains invalid path characters");
         }
         return "/api/workflows/" + workflowId + "/executions";
     }
 
-    private static String trimTrailingSlash(String url) {
-        if (!hasText(url)) {
-            throw new IllegalArgumentException("workflow engine url is required");
+    private static String requireWorkflowId(String value, String field) {
+        if (!hasText(value)) {
+            throw new IllegalArgumentException(field + " is required");
         }
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+        return value;
     }
 
     private static String requireText(String value, String field) {

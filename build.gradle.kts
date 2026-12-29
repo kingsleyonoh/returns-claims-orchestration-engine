@@ -60,6 +60,7 @@ flyway {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    systemProperty("api.version", System.getenv("DOCKER_API_VERSION") ?: "1.44")
 }
 
 tasks.register<Test>("unitTest") {

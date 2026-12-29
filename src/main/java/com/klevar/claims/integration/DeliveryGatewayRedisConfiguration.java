@@ -1,7 +1,10 @@
 package com.klevar.claims.integration;
 
 import java.net.URI;
+import java.time.Duration;
 
+import io.lettuce.core.ClientOptions;
+import io.lettuce.core.SocketOptions;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,6 +19,10 @@ import com.klevar.claims.common.config.ClaimsRuntimeProperties;
 @Configuration(proxyBeanMethods = false)
 class DeliveryGatewayRedisConfiguration {
 
+    static final Duration COMMAND_TIMEOUT = Duration.ofSeconds(5);
+    static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
+    static final Duration SHUTDOWN_TIMEOUT = Duration.ofMillis(500);
+
     @Bean(destroyMethod = "destroy")
     LettuceConnectionFactory deliveryGatewayRedisConnectionFactory(ClaimsRuntimeProperties properties) {
         URI uri = URI.create(properties.integrations().deliveryGateway().redisUrl());
@@ -27,11 +34,17 @@ class DeliveryGatewayRedisConfiguration {
         if (uri.getPath() != null && uri.getPath().length() > 1) {
             configuration.setDatabase(Integer.parseInt(uri.getPath().substring(1)));
         }
+        ClientOptions clientOptions = ClientOptions.builder()
+                .socketOptions(SocketOptions.builder().connectTimeout(CONNECT_TIMEOUT).build())
+                .build();
+        LettuceClientConfiguration.LettuceClientConfigurationBuilder clientBuilder = LettuceClientConfiguration.builder()
+                .commandTimeout(COMMAND_TIMEOUT)
+                .shutdownTimeout(SHUTDOWN_TIMEOUT)
+                .clientOptions(clientOptions);
         if ("rediss".equalsIgnoreCase(uri.getScheme())) {
-            return new LettuceConnectionFactory(configuration,
-                    LettuceClientConfiguration.builder().useSsl().build());
+            clientBuilder.useSsl();
         }
-        return new LettuceConnectionFactory(configuration);
+        return new LettuceConnectionFactory(configuration, clientBuilder.build());
     }
 
     @Bean

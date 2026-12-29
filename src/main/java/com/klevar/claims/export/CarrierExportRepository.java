@@ -16,6 +16,8 @@ import com.klevar.claims.common.tenant.TenantContext;
 @Repository
 class CarrierExportRepository {
 
+    static final int DEFAULT_LIST_LIMIT = 500;
+
     private final JdbcTemplate jdbcTemplate;
 
     CarrierExportRepository(JdbcTemplate jdbcTemplate) {
@@ -23,13 +25,15 @@ class CarrierExportRepository {
     }
 
     List<CarrierExport> listForClaim(TenantContext tenantContext, UUID claimId) {
-        return jdbcTemplate.query(sql() + " where tenant_id = ? and case_id = ? order by created_at asc",
-                (rs, rowNum) -> map(rs), tenantContext.tenantId(), claimId);
+        return jdbcTemplate.query(
+                sql() + " where tenant_id = ? and case_id = ? order by created_at asc limit ?",
+                (rs, rowNum) -> map(rs), tenantContext.tenantId(), claimId, DEFAULT_LIST_LIMIT);
     }
 
     List<CarrierExport> listForTenant(TenantContext tenantContext) {
-        return jdbcTemplate.query(sql() + " where tenant_id = ? order by created_at desc",
-                (rs, rowNum) -> map(rs), tenantContext.tenantId());
+        return jdbcTemplate.query(
+                sql() + " where tenant_id = ? order by created_at desc limit ?",
+                (rs, rowNum) -> map(rs), tenantContext.tenantId(), DEFAULT_LIST_LIMIT);
     }
 
     CarrierExport get(TenantContext tenantContext, UUID exportId) {

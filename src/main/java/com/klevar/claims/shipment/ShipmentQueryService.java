@@ -13,6 +13,8 @@ import com.klevar.claims.common.tenant.TenantContext;
 @Service
 public class ShipmentQueryService {
 
+    static final int DEFAULT_LIST_LIMIT = 500;
+
     private final JdbcTemplate jdbcTemplate;
 
     public ShipmentQueryService(JdbcTemplate jdbcTemplate) {
@@ -31,6 +33,7 @@ public class ShipmentQueryService {
                 from shipments
                 where tenant_id = ?
                 order by updated_at desc, created_at desc
+                limit ?
                 """, (rs, rowNum) -> new ShipmentSummary(
                         rs.getObject("id", UUID.class),
                         rs.getString("external_shipment_id"),
@@ -43,7 +46,7 @@ public class ShipmentQueryService {
                         rs.getString("metadata"),
                         timestamp(rs.getTimestamp("last_event_at")),
                         rs.getTimestamp("created_at").toInstant(),
-                        rs.getTimestamp("updated_at").toInstant()), tenantContext.tenantId());
+                        rs.getTimestamp("updated_at").toInstant()), tenantContext.tenantId(), DEFAULT_LIST_LIMIT);
     }
 
     public List<ShipmentEventSummary> listEvents(TenantContext tenantContext, UUID shipmentId) {
@@ -54,6 +57,7 @@ public class ShipmentQueryService {
                 from shipment_events
                 where tenant_id = ? and shipment_id = ?
                 order by occurred_at desc, created_at desc
+                limit ?
                 """, (rs, rowNum) -> new ShipmentEventSummary(
                         rs.getObject("id", UUID.class),
                         rs.getObject("shipment_id", UUID.class),
@@ -64,7 +68,35 @@ public class ShipmentQueryService {
                         rs.getString("payload"),
                         rs.getString("dedup_key"),
                         rs.getTimestamp("created_at").toInstant(),
-                        rs.getTimestamp("updated_at").toInstant()), tenantContext.tenantId(), shipmentId);
+                        rs.getTimestamp("updated_at").toInstant()),
+                tenantContext.tenantId(), shipmentId, DEFAULT_LIST_LIMIT);
+    }
+
+    public ShipmentEventSummary getEvent(TenantContext tenantContext, UUID shipmentId, UUID eventId) {
+        requireTenant(tenantContext);
+        if (shipmentId == null || eventId == null) {
+            throw new IllegalArgumentException("shipmentId and eventId are required");
+        }
+        return jdbcTemplate.query("""
+                select id, shipment_id, source_event_id, carrier, status, occurred_at, payload::text,
+                       dedup_key, created_at, updated_at
+                from shipment_events
+                where tenant_id = ? and shipment_id = ? and id = ?
+                """, (rs, rowNum) -> new ShipmentEventSummary(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("shipment_id", UUID.class),
+                        rs.getString("source_event_id"),
+                        rs.getString("carrier"),
+                        rs.getString("status"),
+                        rs.getTimestamp("occurred_at").toInstant(),
+                        rs.getString("payload"),
+                        rs.getString("dedup_key"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant()),
+                tenantContext.tenantId(), shipmentId, eventId)
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new TenantResourceNotFoundException("Shipment event was not found for tenant"));
     }
 
     public java.util.Optional<ShipmentSummary> findByCarrierAndTracking(

@@ -1,5 +1,6 @@
 package com.klevar.claims.integration;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -10,10 +11,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
 import com.klevar.claims.common.config.ClaimsRuntimeProperties;
+import com.klevar.claims.common.http.EcosystemHttpClientFactory;
 
 @Service
 public class DeliveryGatewayRestClient {
 
+    private static final String API_KEY_HEADER = "X-API-Key";
+
+    private final ClaimsRuntimeProperties.DeliveryGateway properties;
     private final RestClient restClient;
 
     @Autowired
@@ -22,17 +27,22 @@ public class DeliveryGatewayRestClient {
     }
 
     DeliveryGatewayRestClient(ClaimsRuntimeProperties.DeliveryGateway properties) {
+        this(properties, EcosystemHttpClientFactory.DEFAULT_CONNECT_TIMEOUT,
+                EcosystemHttpClientFactory.DEFAULT_READ_TIMEOUT);
+    }
+
+    DeliveryGatewayRestClient(ClaimsRuntimeProperties.DeliveryGateway properties,
+            Duration connectTimeout, Duration readTimeout) {
         if (properties == null) {
             throw new IllegalArgumentException("delivery gateway properties are required");
         }
-        RestClient.Builder builder = RestClient.builder().baseUrl(trimTrailingSlash(properties.apiUrl()));
-        if (hasText(properties.apiKey())) {
-            builder.defaultHeader("X-API-Key", properties.apiKey());
-        }
-        this.restClient = builder.build();
+        this.properties = properties;
+        this.restClient = EcosystemHttpClientFactory.build(
+                properties.apiUrl(), API_KEY_HEADER, properties.apiKey(), connectTimeout, readTimeout);
     }
 
     public ShipmentResponse getShipment(String shipmentId) {
+        requireEnabled();
         String id = requireShipmentId(shipmentId);
         return restClient.get()
                 .uri("/api/shipments/{id}", id)
@@ -42,6 +52,7 @@ public class DeliveryGatewayRestClient {
     }
 
     public List<ShipmentEventResponse> getShipmentEvents(String shipmentId) {
+        requireEnabled();
         String id = requireShipmentId(shipmentId);
         ShipmentEventsResponse response = restClient.get()
                 .uri("/api/shipments/{id}/events", id)
@@ -51,18 +62,17 @@ public class DeliveryGatewayRestClient {
         return response == null || response.events() == null ? List.of() : response.events();
     }
 
+    private void requireEnabled() {
+        if (!Boolean.TRUE.equals(properties.enabled())) {
+            throw new IllegalStateException("delivery gateway integration is disabled");
+        }
+    }
+
     private String requireShipmentId(String shipmentId) {
         if (!hasText(shipmentId)) {
             throw new IllegalArgumentException("shipmentId is required");
         }
         return shipmentId.strip();
-    }
-
-    private static String trimTrailingSlash(String url) {
-        if (!hasText(url)) {
-            throw new IllegalArgumentException("delivery gateway apiUrl is required");
-        }
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     private static boolean hasText(String value) {

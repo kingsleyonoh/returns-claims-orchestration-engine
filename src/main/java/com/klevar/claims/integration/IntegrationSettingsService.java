@@ -55,18 +55,16 @@ public class IntegrationSettingsService {
         IntegrationName name = IntegrationName.from(integrationName);
         String config = json(command.config());
         Instant now = Instant.now(clock);
-        jdbcTemplate.update("""
+        StoredSetting saved = jdbcTemplate.queryForObject("""
                 insert into integration_settings (
                     tenant_id, integration_name, enabled, config, created_at, updated_at
                 ) values (?, ?, ?, ?::jsonb, ?, ?)
                 on conflict (tenant_id, integration_name) do update
                 set enabled = excluded.enabled, config = excluded.config, updated_at = excluded.updated_at
-                """, tenantContext.tenantId(), name.value(), command.enabled(), config,
+                returning integration_name, enabled, config::text, created_at, updated_at
+                """, (rs, rowNum) -> mapStored(rs), tenantContext.tenantId(), name.value(), command.enabled(), config,
                 Timestamp.from(now), Timestamp.from(now));
-        return list(tenantContext).stream()
-                .filter(setting -> setting.name().equals(name.value()))
-                .findFirst()
-                .orElseThrow();
+        return toSetting(name, saved);
     }
 
     private IntegrationSetting toSetting(IntegrationName name, StoredSetting stored) {

@@ -17,9 +17,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.klevar.claims.common.api.ErrorSanitizer;
 import com.klevar.claims.common.config.ClaimsRuntimeProperties;
 import com.klevar.claims.common.lock.DatabaseLockManager;
-import com.klevar.claims.integration.IntegrationTenantService;
 import com.klevar.claims.observability.ObservabilityMetrics;
 
 @Component
@@ -34,7 +34,6 @@ public class NotificationOutboxDispatcherJob {
     private final ClaimsRuntimeProperties.NotificationHub properties;
     private final JdbcTemplate jdbcTemplate;
     private final NotificationHubDispatchClient dispatchClient;
-    private final IntegrationTenantService tenantService;
     private final DatabaseLockManager lockManager;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -42,13 +41,12 @@ public class NotificationOutboxDispatcherJob {
     private final ObservabilityMetrics metrics;
 
     public NotificationOutboxDispatcherJob(ClaimsRuntimeProperties runtimeProperties, JdbcTemplate jdbcTemplate,
-            NotificationHubDispatchClient dispatchClient, IntegrationTenantService tenantService,
+            NotificationHubDispatchClient dispatchClient,
             DatabaseLockManager lockManager, TransactionTemplate transactionTemplate, ObjectMapper objectMapper,
             Clock clock, ObservabilityMetrics metrics) {
         this.properties = runtimeProperties.integrations().notificationHub();
         this.jdbcTemplate = jdbcTemplate;
         this.dispatchClient = dispatchClient;
-        this.tenantService = tenantService;
         this.lockManager = lockManager;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -72,15 +70,13 @@ public class NotificationOutboxDispatcherJob {
     private int dispatchDueRows() {
         int processed = 0;
         for (OutboxRow row : dueRows()) {
-            if (tenantService.enabledTenant(row.tenantId(), INTEGRATION_NAME).isEmpty()) {
-                continue;
-            }
             processed++;
             try {
                 dispatchClient.dispatch(row.envelope());
                 markSent(row.id(), row.tenantId(), row.attempts());
             } catch (RuntimeException ex) {
-                LOGGER.warn("Notification Hub dispatch failed for outbox row {}", row.id(), ex);
+                LOGGER.warn("Notification Hub dispatch failed for outbox row {}: {}", row.id(),
+                        ErrorSanitizer.safeExceptionMessage(ex, ex.getClass().getSimpleName()));
                 markFailed(row.id(), row.tenantId(), row.attempts());
                 metrics.recordNotificationFailure(INTEGRATION_NAME);
             }

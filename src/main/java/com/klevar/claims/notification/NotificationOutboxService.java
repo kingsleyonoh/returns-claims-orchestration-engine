@@ -36,15 +36,30 @@ public class NotificationOutboxService {
         this.clock = clock;
     }
 
-    public boolean enqueueClaimLifecycleEvent(TenantContext tenantContext, String eventType, ClaimCase claim) {
+    public boolean isEnabledForTenant(TenantContext tenantContext) {
         if (!Boolean.TRUE.equals(properties.enabled())) {
             return false;
         }
         if (tenantContext == null) {
             throw new IllegalArgumentException("tenantContext is required");
         }
-        if (tenantService.enabledTenant(tenantContext.tenantId(), INTEGRATION_NAME).isEmpty()) {
+        return tenantService.enabledTenant(tenantContext.tenantId(), INTEGRATION_NAME).isPresent();
+    }
+
+    public boolean enqueueClaimLifecycleEvent(TenantContext tenantContext, String eventType, ClaimCase claim) {
+        if (!isEnabledForTenant(tenantContext)) {
             return false;
+        }
+        return enqueueClaimLifecycleEventForEnabledTenant(tenantContext, eventType, claim);
+    }
+
+    public boolean enqueueClaimLifecycleEventForEnabledTenant(
+            TenantContext tenantContext, String eventType, ClaimCase claim) {
+        if (!Boolean.TRUE.equals(properties.enabled())) {
+            return false;
+        }
+        if (tenantContext == null) {
+            throw new IllegalArgumentException("tenantContext is required");
         }
         NotificationHubEventEnvelope envelope = mapper.map(eventType, claim);
         Instant now = Instant.now(clock);

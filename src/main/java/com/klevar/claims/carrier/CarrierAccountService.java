@@ -23,6 +23,7 @@ public class CarrierAccountService {
 
     private static final Set<String> CARRIERS = Set.of("dhl", "dpd", "gls", "manual");
     private static final Set<String> FORMATS = Set.of("csv", "json");
+    static final int DEFAULT_LIST_LIMIT = 200;
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -45,6 +46,7 @@ public class CarrierAccountService {
                 from carrier_accounts
                 where tenant_id = ?
                 order by carrier asc, display_name asc
+                limit ?
                 """, (rs, rowNum) -> new CarrierAccount(
                         rs.getObject("id", UUID.class),
                         rs.getString("carrier"),
@@ -56,7 +58,7 @@ public class CarrierAccountService {
                         rs.getBoolean("enabled"),
                         rs.getTimestamp("created_at").toInstant(),
                         rs.getTimestamp("updated_at").toInstant()),
-                tenantContext.tenantId());
+                tenantContext.tenantId(), DEFAULT_LIST_LIMIT);
     }
 
     @Transactional

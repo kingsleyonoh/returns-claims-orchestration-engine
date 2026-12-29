@@ -28,6 +28,7 @@ public class CaseDeadlineScannerJob {
 
     private static final String LOCK_NAME = "case-deadline-scanner";
     private static final int BATCH_SIZE = 100;
+    private static final int MAX_TENANTS_PER_RUN = 500;
 
     private final JdbcTemplate jdbcTemplate;
     private final PolicyThresholdSettingsService thresholdSettingsService;
@@ -70,12 +71,23 @@ public class CaseDeadlineScannerJob {
 
     private int scanTenant(TenantContext tenant) {
         int hours = thresholdSettingsService.get(tenant).carrierDeadlineWarningHours();
+        List<ClaimCase> due = dueClaims(tenant, hours);
+        if (due.isEmpty()) {
+            return 0;
+        }
+        boolean notificationsEnabled = notificationOutboxService.isEnabledForTenant(tenant);
+        boolean workflowsEnabled = workflowTriggerService.isEnabledForTenant(tenant);
+        if (!notificationsEnabled && !workflowsEnabled) {
+            return 0;
+        }
         int count = 0;
-        for (ClaimCase claim : dueClaims(tenant, hours)) {
-            boolean notified = notificationOutboxService.enqueueClaimLifecycleEvent(
-                    tenant, "claim.deadline_approaching", claim);
-            boolean triggered = workflowTriggerService.queueDeadlineEscalation(
-                    tenant, claim.id(), deadlinePayload(claim));
+        for (ClaimCase claim : due) {
+            boolean notified = notificationsEnabled
+                    && notificationOutboxService.enqueueClaimLifecycleEventForEnabledTenant(
+                            tenant, "claim.deadline_approaching", claim);
+            boolean triggered = workflowsEnabled
+                    && workflowTriggerService.queueDeadlineEscalationForEnabledTenant(
+                            tenant, claim.id(), deadlinePayload(claim));
             if (notified || triggered) {
                 metrics.recordDeadlineBreach(deadlineReason(claim));
                 count++;
@@ -86,9 +98,11 @@ public class CaseDeadlineScannerJob {
 
     private List<TenantContext> activeTenants() {
         return jdbcTemplate.query("""
-                select id, slug, display_name from tenants where is_active = true order by created_at asc, id asc
+                select id, slug, display_name from tenants where is_active = true
+                order by created_at asc, id asc
+                limit ?
                 """, (rs, rowNum) -> TenantContext.api(rs.getObject("id", UUID.class),
-                rs.getString("slug"), rs.getString("display_name")));
+                rs.getString("slug"), rs.getString("display_name")), MAX_TENANTS_PER_RUN);
     }
 
     private List<ClaimCase> dueClaims(TenantContext tenant, int warningHours) {

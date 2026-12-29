@@ -62,17 +62,25 @@ public class ApiTenantContextResolver {
     private Optional<TenantContext> findActiveTenant(String rawApiKey) {
         String apiKeyHash = apiKeyService.hash(rawApiKey);
         return jdbcTemplate.query("""
-                select id, slug, display_name
+                select id, slug, display_name, api_key_hash
                 from tenants
                 where api_key_hash = ? and is_active = true
+                limit 1
                 """,
-                (rs, rowNum) -> TenantContext.api(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("slug"),
-                        rs.getString("display_name")),
+                (rs, rowNum) -> new TenantLookupRow(
+                        TenantContext.api(
+                                rs.getObject("id", UUID.class),
+                                rs.getString("slug"),
+                                rs.getString("display_name")),
+                        rs.getString("api_key_hash")),
                 apiKeyHash)
                 .stream()
+                .filter(row -> apiKeyService.matches(rawApiKey, row.apiKeyHash()))
+                .map(TenantLookupRow::context)
                 .findFirst();
+    }
+
+    private record TenantLookupRow(TenantContext context, String apiKeyHash) {
     }
 
     private static boolean hasText(String value) {

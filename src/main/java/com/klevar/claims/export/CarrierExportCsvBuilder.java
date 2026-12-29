@@ -40,13 +40,23 @@ class CarrierExportCsvBuilder {
 
     private static String cell(String value) {
         String safe = neutralizeFormula(value == null ? "" : value);
-        if (safe.contains(",") || safe.contains("\"") || safe.contains("\n")) {
+        if (safe.contains(",") || safe.contains("\"") || safe.contains("\n") || safe.contains("\r")) {
             return "\"" + safe.replace("\"", "\"\"") + "\"";
         }
         return safe;
     }
 
     private static String neutralizeFormula(String value) {
-        return !value.isBlank() && "=+-@".indexOf(value.charAt(0)) >= 0 ? "'" + value : value;
+        if (value.isEmpty()) {
+            return value;
+        }
+        if ("\t\r\n".indexOf(value.charAt(0)) >= 0) {
+            return "'" + value;
+        }
+        String trimmed = value.stripLeading();
+        if (!trimmed.isEmpty() && "=+-@".indexOf(trimmed.charAt(0)) >= 0) {
+            return "'" + value;
+        }
+        return value;
     }
 }
