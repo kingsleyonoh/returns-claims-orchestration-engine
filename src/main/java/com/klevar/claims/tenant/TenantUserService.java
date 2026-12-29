@@ -21,6 +21,7 @@ import com.klevar.claims.common.tenant.TenantContext;
 public class TenantUserService {
 
     private static final Set<String> ROLES = Set.of("admin", "manager", "agent", "viewer");
+    static final int DEFAULT_LIST_LIMIT = 500;
 
     private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
@@ -43,6 +44,7 @@ public class TenantUserService {
                 from tenant_users
                 where tenant_id = ?
                 order by created_at asc, email asc
+                limit ?
                 """, (rs, rowNum) -> new TenantUser(
                         rs.getObject("id", UUID.class),
                         rs.getString("email"),
@@ -51,7 +53,7 @@ public class TenantUserService {
                         rs.getBoolean("is_active"),
                         rs.getTimestamp("created_at").toInstant(),
                         rs.getTimestamp("updated_at").toInstant()),
-                tenantContext.tenantId());
+                tenantContext.tenantId(), DEFAULT_LIST_LIMIT);
     }
 
     @Transactional

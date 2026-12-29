@@ -39,6 +39,8 @@ public class IntegrationTenantService {
                 .stream().findFirst();
     }
 
+    static final int MAX_ENABLED_TENANTS = 500;
+
     public List<TenantContext> enabledTenants(String integrationName) {
         String name = requireIntegrationName(integrationName);
         return jdbcTemplate.query("""
@@ -47,10 +49,11 @@ public class IntegrationTenantService {
                 join integration_settings s on s.tenant_id = t.id
                 where t.is_active = true and s.integration_name = ? and s.enabled = true
                 order by t.created_at asc, t.id asc
+                limit ?
                 """, (rs, rowNum) -> TenantContext.api(
                         rs.getObject("id", UUID.class),
                         rs.getString("slug"),
-                        rs.getString("display_name")), name);
+                        rs.getString("display_name")), name, MAX_ENABLED_TENANTS);
     }
 
     private String requireIntegrationName(String integrationName) {

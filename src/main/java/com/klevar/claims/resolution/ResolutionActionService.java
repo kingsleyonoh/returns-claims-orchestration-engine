@@ -75,11 +75,14 @@ public class ResolutionActionService {
         return new QueueResult(action, true);
     }
 
+    static final int DEFAULT_LIST_LIMIT = 500;
+
     public List<ResolutionAction> listForClaim(TenantContext tenantContext, UUID claimId) {
         requireTenant(tenantContext);
         claimQueryService.get(tenantContext, claimId);
-        return jdbcTemplate.query(sql() + " where tenant_id = ? and case_id = ? order by created_at asc",
-                (rs, rowNum) -> map(rs), tenantContext.tenantId(), claimId);
+        return jdbcTemplate.query(
+                sql() + " where tenant_id = ? and case_id = ? order by created_at asc limit ?",
+                (rs, rowNum) -> map(rs), tenantContext.tenantId(), claimId, DEFAULT_LIST_LIMIT);
     }
 
     private ResolutionAction get(TenantContext tenantContext, UUID id) {

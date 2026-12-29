@@ -16,9 +16,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.klevar.claims.common.api.ErrorSanitizer;
 import com.klevar.claims.common.config.ClaimsRuntimeProperties;
 import com.klevar.claims.common.lock.DatabaseLockManager;
-import com.klevar.claims.integration.IntegrationTenantService;
 import com.klevar.claims.observability.ObservabilityMetrics;
 
 @Component
@@ -33,7 +33,6 @@ public class WorkflowTriggerDispatcherJob {
     private final ClaimsRuntimeProperties.WorkflowEngine properties;
     private final JdbcTemplate jdbcTemplate;
     private final WorkflowEngineTriggerClient triggerClient;
-    private final IntegrationTenantService tenantService;
     private final DatabaseLockManager lockManager;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -41,13 +40,12 @@ public class WorkflowTriggerDispatcherJob {
     private final ObservabilityMetrics metrics;
 
     public WorkflowTriggerDispatcherJob(ClaimsRuntimeProperties runtimeProperties, JdbcTemplate jdbcTemplate,
-            WorkflowEngineTriggerClient triggerClient, IntegrationTenantService tenantService,
+            WorkflowEngineTriggerClient triggerClient,
             DatabaseLockManager lockManager, TransactionTemplate transactionTemplate, ObjectMapper objectMapper,
             Clock clock, ObservabilityMetrics metrics) {
         this.properties = runtimeProperties.integrations().workflowEngine();
         this.jdbcTemplate = jdbcTemplate;
         this.triggerClient = triggerClient;
-        this.tenantService = tenantService;
         this.lockManager = lockManager;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -71,15 +69,13 @@ public class WorkflowTriggerDispatcherJob {
     private int dispatchPendingRows() {
         int processed = 0;
         for (WorkflowTrigger trigger : pendingRows()) {
-            if (tenantService.enabledTenant(trigger.tenantId(), INTEGRATION_NAME).isEmpty()) {
-                continue;
-            }
             processed++;
             try {
                 WorkflowEngineTriggerClient.TriggerResponse response = triggerClient.trigger(trigger);
                 markTriggered(trigger.id(), trigger.tenantId(), response.resolvedExecutionId());
             } catch (RuntimeException ex) {
-                LOGGER.warn("Workflow Engine trigger failed for trigger row {}", trigger.id(), ex);
+                LOGGER.warn("Workflow Engine trigger failed for trigger row {}: {}", trigger.id(),
+                        ErrorSanitizer.safeExceptionMessage(ex, ex.getClass().getSimpleName()));
                 markFailed(trigger.id(), trigger.tenantId());
                 metrics.recordWorkflowFailure(INTEGRATION_NAME);
             }

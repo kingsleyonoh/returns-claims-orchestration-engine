@@ -91,11 +91,8 @@ public class ShipmentApiController {
                         shipment.trackingNumber(), shipment.externalShipmentId(), shipment.orderReference(),
                         body.sourceEventId(), body.status(), body.occurredAt(), json(body.payload()),
                         shipment.recipientSnapshot(), shipment.deliveryAddressSnapshot(), json(body.metadata())));
-        ShipmentQueryService.ShipmentEventSummary event = queryService.listEvents(tenantContext, result.shipmentId())
-                .stream()
-                .filter(candidate -> candidate.id().equals(result.eventId()))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("shipment event was not persisted"));
+        ShipmentQueryService.ShipmentEventSummary event = queryService.getEvent(
+                tenantContext, result.shipmentId(), result.eventId());
         ShipmentEventResponse response = toResponse(event);
         return new ShipmentEventAppendResponse(result.inserted(), response.id(), response.status(), response);
     }

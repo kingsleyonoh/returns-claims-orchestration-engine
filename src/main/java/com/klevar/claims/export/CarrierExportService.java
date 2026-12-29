@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.klevar.claims.claim.ClaimCase;
 import com.klevar.claims.claim.ClaimQueryService;
+import com.klevar.claims.common.api.ErrorSanitizer;
 import com.klevar.claims.common.tenant.TenantContext;
 import com.klevar.claims.observability.ObservabilityMetrics;
 
@@ -38,17 +39,21 @@ public class CarrierExportService {
 
     @Transactional
     public CarrierExport generate(TenantContext tenantContext, UUID claimId, String requestedFormat) {
-        CarrierExport export = queueWithSnapshot(tenantContext, claimId, requestedFormat);
+        requireTenant(tenantContext);
+        String format = normalizeFormat(requestedFormat);
+        ClaimCase claim = claimQueryService.get(tenantContext, claimId);
+        JsonNode snapshot = packetService.buildSnapshot(tenantContext, claim);
+        UUID exportId = repository.insertQueued(tenantContext, claim.id(), snapshot.path("carrier").asText(),
+                format, snapshot.toString(), Instant.now(clock));
         try {
-            JsonNode snapshot = packetService.buildSnapshot(tenantContext, claimQueryService.get(tenantContext, claimId));
-            Path path = packetService.writePacket(tenantContext.tenantId(), export.id(), export.format(), snapshot);
-            repository.markGenerated(tenantContext, export.id(), path.toString(), Instant.now(clock));
-            metrics.recordExportGenerated(export.format());
+            Path path = packetService.writePacket(tenantContext.tenantId(), exportId, format, snapshot);
+            repository.markGenerated(tenantContext, exportId, path.toString(), Instant.now(clock));
+            metrics.recordExportGenerated(format);
         } catch (IOException | RuntimeException ex) {
-            markFailed(tenantContext, export.id(), "Could not write export packet: " + safeMessage(ex));
-            metrics.recordExportFailed(export.format());
+            markFailed(tenantContext, exportId, "Could not write export packet: " + safeMessage(ex));
+            metrics.recordExportFailed(format);
         }
-        return get(tenantContext, export.id());
+        return get(tenantContext, exportId);
     }
 
     public CarrierExport queueForPacketBuild(TenantContext tenantContext, UUID claimId, String requestedFormat) {
@@ -117,7 +122,7 @@ public class CarrierExportService {
         if (export.filePath() == null || export.filePath().isBlank()) {
             throw new IllegalArgumentException("Export packet is not available for download");
         }
-        Path path = Path.of(export.filePath()).toAbsolutePath().normalize();
+        Path path = packetService.resolveContainedExportPath(tenantContext.tenantId(), export.filePath());
         if (!Files.isRegularFile(path)) {
             throw new IllegalArgumentException("Export packet file is missing");
         }
@@ -142,7 +147,7 @@ public class CarrierExportService {
     }
 
     private static String safeMessage(Exception ex) {
-        return ex.getMessage() == null || ex.getMessage().isBlank() ? ex.getClass().getSimpleName() : ex.getMessage();
+        return ErrorSanitizer.safeExceptionMessage(ex, ex.getClass().getSimpleName());
     }
 
     private static void requireTenant(TenantContext tenantContext) {

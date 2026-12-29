@@ -46,12 +46,28 @@ public class WorkflowTriggerService {
         insert(tenantContext.tenantId(), action.caseId(), "resolution_action", payloadFor(action));
     }
 
+    public boolean isEnabledForTenant(TenantContext tenantContext) {
+        requireTenant(tenantContext);
+        return workflowEnabledForTenant(tenantContext);
+    }
+
     public boolean queueDeadlineEscalation(TenantContext tenantContext, UUID claimId, JsonNode payload) {
         requireTenant(tenantContext);
         if (claimId == null) {
             throw new IllegalArgumentException("claimId is required");
         }
         if (!workflowEnabledForTenant(tenantContext)) {
+            return false;
+        }
+        return insertIfAbsent(tenantContext.tenantId(), claimId, "deadline_escalation", json(payload)) == 1;
+    }
+
+    public boolean queueDeadlineEscalationForEnabledTenant(TenantContext tenantContext, UUID claimId, JsonNode payload) {
+        requireTenant(tenantContext);
+        if (claimId == null) {
+            throw new IllegalArgumentException("claimId is required");
+        }
+        if (!Boolean.TRUE.equals(properties.enabled())) {
             return false;
         }
         return insertIfAbsent(tenantContext.tenantId(), claimId, "deadline_escalation", json(payload)) == 1;

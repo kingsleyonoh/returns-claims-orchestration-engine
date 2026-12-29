@@ -1,19 +1,22 @@
 package com.klevar.claims.workflow;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
 import com.klevar.claims.common.config.ClaimsRuntimeProperties;
+import com.klevar.claims.common.http.EcosystemHttpClientFactory;
 
 @Service
 public class WorkflowEngineTriggerClient {
+
+    private static final String API_KEY_HEADER = "X-API-Key";
 
     private final ClaimsRuntimeProperties.WorkflowEngine properties;
     private final RestClient restClient;
@@ -24,20 +27,24 @@ public class WorkflowEngineTriggerClient {
     }
 
     WorkflowEngineTriggerClient(ClaimsRuntimeProperties.WorkflowEngine properties) {
+        this(properties, EcosystemHttpClientFactory.DEFAULT_CONNECT_TIMEOUT,
+                EcosystemHttpClientFactory.DEFAULT_READ_TIMEOUT);
+    }
+
+    WorkflowEngineTriggerClient(ClaimsRuntimeProperties.WorkflowEngine properties,
+            Duration connectTimeout, Duration readTimeout) {
         if (properties == null) {
             throw new IllegalArgumentException("workflow engine properties are required");
         }
         this.properties = properties;
-        RestClient.Builder builder = RestClient.builder()
-                .requestFactory(new SimpleClientHttpRequestFactory())
-                .baseUrl(trimTrailingSlash(properties.url()));
-        if (hasText(properties.apiKey())) {
-            builder.defaultHeader("X-API-Key", properties.apiKey());
-        }
-        this.restClient = builder.build();
+        this.restClient = EcosystemHttpClientFactory.build(
+                properties.url(), API_KEY_HEADER, properties.apiKey(), connectTimeout, readTimeout);
     }
 
     public TriggerResponse trigger(WorkflowTrigger trigger) {
+        if (!Boolean.TRUE.equals(properties.enabled())) {
+            throw new IllegalStateException("workflow engine integration is disabled");
+        }
         if (trigger == null) {
             throw new IllegalArgumentException("trigger is required");
         }
@@ -71,17 +78,14 @@ public class WorkflowEngineTriggerClient {
     }
 
     private String workflowPath(String workflowId) {
+        if (workflowId.contains("..") || workflowId.contains("?") || workflowId.contains("#")
+                || workflowId.contains("\\") || workflowId.contains(" ")) {
+            throw new IllegalArgumentException("workflowId contains invalid path characters");
+        }
         if (workflowId.startsWith("/")) {
             return workflowId;
         }
         return "/api/workflows/" + workflowId + "/executions";
-    }
-
-    private static String trimTrailingSlash(String url) {
-        if (!hasText(url)) {
-            throw new IllegalArgumentException("workflow engine url is required");
-        }
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     private static String requireText(String value, String field) {

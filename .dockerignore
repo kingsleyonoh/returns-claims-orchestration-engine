@@ -2,9 +2,14 @@
 .gradle
 build
 node_modules
-.env
-.env.*
-!.env.example
+.env*
+**/credentials.json
+**/*.key
+**/*.pem
+var/storage
+*.log
+playwright-report
+test-results
 .yolo
 .pi
 .agent/workflows

@@ -17,6 +17,9 @@ import com.klevar.claims.common.tenant.TenantContext;
 @Service
 public class ClaimTimelineService {
 
+    static final int PER_SOURCE_LIMIT = 200;
+    static final int MAX_TIMELINE_EVENTS = 500;
+
     private final JdbcTemplate jdbcTemplate;
     private final ClaimQueryService queryService;
     private final ObjectMapper objectMapper;
@@ -40,6 +43,7 @@ public class ClaimTimelineService {
         return events.stream()
                 .sorted(Comparator.comparing(TimelineEvent::occurredAt).reversed()
                         .thenComparing(event -> event.id().toString()))
+                .limit(MAX_TIMELINE_EVENTS)
                 .toList();
     }
 
@@ -49,12 +53,13 @@ public class ClaimTimelineService {
                 from audit_log
                 where tenant_id = ? and entity_type = 'claim_case' and entity_id = ?
                 order by created_at desc
+                limit ?
                 """, (rs, rowNum) -> new TimelineEvent(
                 rs.getObject("id", UUID.class),
                 "audit",
                 rs.getString("action"),
                 rs.getTimestamp("created_at").toInstant(),
-                readJson(rs.getString("after_state"))), tenantContext.tenantId(), claimId);
+                readJson(rs.getString("after_state"))), tenantContext.tenantId(), claimId, PER_SOURCE_LIMIT);
     }
 
     private List<TimelineEvent> shipmentEvents(TenantContext tenantContext, UUID shipmentId) {
@@ -63,12 +68,13 @@ public class ClaimTimelineService {
                 from shipment_events
                 where tenant_id = ? and shipment_id = ?
                 order by occurred_at desc, created_at desc
+                limit ?
                 """, (rs, rowNum) -> new TimelineEvent(
                 rs.getObject("id", UUID.class),
                 "shipment_event",
                 rs.getString("status"),
                 rs.getTimestamp("occurred_at").toInstant(),
-                readJson(rs.getString("payload"))), tenantContext.tenantId(), shipmentId);
+                readJson(rs.getString("payload"))), tenantContext.tenantId(), shipmentId, PER_SOURCE_LIMIT);
     }
 
     private List<TimelineEvent> evidenceEvents(TenantContext tenantContext, UUID claimId) {
@@ -77,12 +83,14 @@ public class ClaimTimelineService {
                 from evidence_items
                 where tenant_id = ? and case_id = ?
                 order by occurred_at desc, created_at desc
+                limit ?
                 """, (rs, rowNum) -> new TimelineEvent(
                 rs.getObject("id", UUID.class),
                 "evidence",
                 rs.getString("evidence_type"),
                 rs.getTimestamp("occurred_at").toInstant(),
-                withTitle(rs.getString("payload"), rs.getString("title"))), tenantContext.tenantId(), claimId);
+                withTitle(rs.getString("payload"), rs.getString("title"))),
+                tenantContext.tenantId(), claimId, PER_SOURCE_LIMIT);
     }
 
     private List<TimelineEvent> actionEvents(TenantContext tenantContext, UUID claimId) {
@@ -91,12 +99,13 @@ public class ClaimTimelineService {
                 from resolution_actions
                 where tenant_id = ? and case_id = ?
                 order by created_at desc
+                limit ?
                 """, (rs, rowNum) -> new TimelineEvent(
                 rs.getObject("id", UUID.class),
                 "resolution_action",
                 rs.getString("action_type") + ":" + rs.getString("status"),
                 rs.getTimestamp("created_at").toInstant(),
-                readJson(rs.getString("payload"))), tenantContext.tenantId(), claimId);
+                readJson(rs.getString("payload"))), tenantContext.tenantId(), claimId, PER_SOURCE_LIMIT);
     }
 
     private List<TimelineEvent> exportEvents(TenantContext tenantContext, UUID claimId) {
@@ -105,12 +114,13 @@ public class ClaimTimelineService {
                 from carrier_exports
                 where tenant_id = ? and case_id = ?
                 order by created_at desc
+                limit ?
                 """, (rs, rowNum) -> new TimelineEvent(
                 rs.getObject("id", UUID.class),
                 "carrier_export",
                 rs.getString("format") + ":" + rs.getString("status"),
                 rs.getTimestamp("created_at").toInstant(),
-                readJson(rs.getString("payload_snapshot"))), tenantContext.tenantId(), claimId);
+                readJson(rs.getString("payload_snapshot"))), tenantContext.tenantId(), claimId, PER_SOURCE_LIMIT);
     }
 
     private JsonNode withTitle(String value, String title) {

@@ -14,7 +14,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.klevar.claims.claim.ClaimCase;
-import com.klevar.claims.claim.ClaimQueryService;
 import com.klevar.claims.common.lock.DatabaseLockManager;
 import com.klevar.claims.common.tenant.TenantContext;
 import com.klevar.claims.integration.PolicyThresholdSettingsService;
@@ -26,10 +25,10 @@ public class StaleCaseEscalatorJob {
 
     private static final String LOCK_NAME = "stale-case-escalator";
     private static final int BATCH_SIZE = 100;
+    private static final int MAX_TENANTS_PER_RUN = 500;
 
     private final JdbcTemplate jdbcTemplate;
     private final PolicyThresholdSettingsService thresholdSettingsService;
-    private final ClaimQueryService claimQueryService;
     private final NotificationOutboxService notificationOutboxService;
     private final WorkflowTriggerService workflowTriggerService;
     private final DatabaseLockManager lockManager;
@@ -38,12 +37,11 @@ public class StaleCaseEscalatorJob {
     private final Clock clock;
 
     public StaleCaseEscalatorJob(JdbcTemplate jdbcTemplate, PolicyThresholdSettingsService thresholdSettingsService,
-            ClaimQueryService claimQueryService, NotificationOutboxService notificationOutboxService,
+            NotificationOutboxService notificationOutboxService,
             WorkflowTriggerService workflowTriggerService, DatabaseLockManager lockManager,
             TransactionTemplate transactionTemplate, ObjectMapper objectMapper, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.thresholdSettingsService = thresholdSettingsService;
-        this.claimQueryService = claimQueryService;
         this.notificationOutboxService = notificationOutboxService;
         this.workflowTriggerService = workflowTriggerService;
         this.lockManager = lockManager;
@@ -68,42 +66,55 @@ public class StaleCaseEscalatorJob {
 
     private int escalateTenant(TenantContext tenant) {
         int hours = thresholdSettingsService.get(tenant).staleCaseEscalationHours();
-        int count = 0;
-        for (UUID claimId : staleClaimIds(tenant, hours)) {
-            int updated = markUrgent(tenant, claimId);
-            if (updated == 1) {
-                ClaimCase claim = claimQueryService.get(tenant, claimId);
-                notificationOutboxService.enqueueClaimLifecycleEvent(tenant, "claim.evidence_needed", claim);
-                workflowTriggerService.queueDeadlineEscalation(tenant, claim.id(), stalePayload(claim));
-                count++;
+        List<ClaimCase> escalated = escalateStaleClaims(tenant, hours);
+        if (escalated.isEmpty()) {
+            return 0;
+        }
+        boolean notificationsEnabled = notificationOutboxService.isEnabledForTenant(tenant);
+        boolean workflowsEnabled = workflowTriggerService.isEnabledForTenant(tenant);
+        for (ClaimCase claim : escalated) {
+            if (notificationsEnabled) {
+                notificationOutboxService.enqueueClaimLifecycleEventForEnabledTenant(
+                        tenant, "claim.evidence_needed", claim);
+            }
+            if (workflowsEnabled) {
+                workflowTriggerService.queueDeadlineEscalationForEnabledTenant(
+                        tenant, claim.id(), stalePayload(claim));
             }
         }
-        return count;
+        return escalated.size();
     }
 
     private List<TenantContext> activeTenants() {
         return jdbcTemplate.query("""
-                select id, slug, display_name from tenants where is_active = true order by created_at asc, id asc
-                """, (rs, rowNum) -> TenantContext.api(rs.getObject("id", UUID.class),
-                rs.getString("slug"), rs.getString("display_name")));
-    }
-
-    private List<UUID> staleClaimIds(TenantContext tenant, int staleHours) {
-        Instant cutoff = Instant.now(clock).minus(staleHours, ChronoUnit.HOURS);
-        return jdbcTemplate.queryForList("""
-                select id from claim_cases
-                where tenant_id = ? and status not in ('approved', 'rejected', 'resolved', 'closed')
-                  and priority <> 'urgent' and updated_at <= ?
-                order by updated_at asc, id asc
+                select id, slug, display_name from tenants where is_active = true
+                order by created_at asc, id asc
                 limit ?
-                """, UUID.class, tenant.tenantId(), Timestamp.from(cutoff), BATCH_SIZE);
+                """, (rs, rowNum) -> TenantContext.api(rs.getObject("id", UUID.class),
+                rs.getString("slug"), rs.getString("display_name")), MAX_TENANTS_PER_RUN);
     }
 
-    private int markUrgent(TenantContext tenant, UUID claimId) {
-        return jdbcTemplate.update("""
-                update claim_cases set priority='urgent', updated_at=?
-                where tenant_id=? and id=? and priority <> 'urgent'
-                """, Timestamp.from(Instant.now(clock)), tenant.tenantId(), claimId);
+    private List<ClaimCase> escalateStaleClaims(TenantContext tenant, int staleHours) {
+        Instant now = Instant.now(clock);
+        Instant cutoff = now.minus(staleHours, ChronoUnit.HOURS);
+        return jdbcTemplate.query("""
+                with stale as (
+                    select id from claim_cases
+                    where tenant_id = ? and status not in ('approved', 'rejected', 'resolved', 'closed')
+                      and priority <> 'urgent' and updated_at <= ?
+                    order by updated_at asc, id asc
+                    limit ?
+                )
+                update claim_cases c
+                set priority = 'urgent', updated_at = ?
+                from stale
+                where c.tenant_id = ? and c.id = stale.id and c.priority <> 'urgent'
+                returning c.id, c.tenant_id, c.shipment_id, c.claim_number, c.case_type, c.status, c.priority,
+                          c.owner_user_id, c.carrier_deadline_at, c.customer_deadline_at, c.estimated_amount,
+                          c.refund_amount, c.reimbursement_amount, c.currency, c.summary, c.classification::text,
+                          c.resolution_summary, c.created_at, c.updated_at
+                """, (rs, rowNum) -> CaseDeadlineScannerJob.mapClaim(rs),
+                tenant.tenantId(), Timestamp.from(cutoff), BATCH_SIZE, Timestamp.from(now), tenant.tenantId());
     }
 
     private ObjectNode stalePayload(ClaimCase claim) {

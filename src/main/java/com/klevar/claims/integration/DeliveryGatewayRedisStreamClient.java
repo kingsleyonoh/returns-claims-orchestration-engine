@@ -47,6 +47,7 @@ public class DeliveryGatewayRedisStreamClient {
     }
 
     public void ensureConsumerGroup() {
+        requireEnabled();
         try {
             redisTemplate.execute((RedisCallback<Void>) connection -> {
                 connection.streamCommands().xGroupCreate(streamBytes(), properties.consumerGroup(),
@@ -61,6 +62,7 @@ public class DeliveryGatewayRedisStreamClient {
     }
 
     public List<DeliveryGatewayTrackingEvent> readPendingEvents(String consumerName, int count, Duration minIdle) {
+        requireEnabled();
         String consumer = DeliveryGatewayTrackingStatus.requireText(consumerName, "consumerName");
         requirePositiveCount(count);
         Duration idleFor = minIdle == null ? Duration.ZERO : minIdle;
@@ -89,6 +91,7 @@ public class DeliveryGatewayRedisStreamClient {
 
     @SuppressWarnings("unchecked")
     public List<DeliveryGatewayTrackingEvent> readNewEvents(String consumerName, int count, Duration block) {
+        requireEnabled();
         String consumer = DeliveryGatewayTrackingStatus.requireText(consumerName, "consumerName");
         requirePositiveCount(count);
         Duration blockFor = block == null ? Duration.ZERO : block;
@@ -104,11 +107,13 @@ public class DeliveryGatewayRedisStreamClient {
     }
 
     public long acknowledge(String messageId) {
+        requireEnabled();
         String id = DeliveryGatewayTrackingStatus.requireText(messageId, "messageId");
         return acknowledgeAll(List.of(id));
     }
 
     public long acknowledgeAll(List<String> messageIds) {
+        requireEnabled();
         if (messageIds == null || messageIds.isEmpty()) {
             return 0L;
         }
@@ -118,6 +123,12 @@ public class DeliveryGatewayRedisStreamClient {
         Long acknowledged = redisTemplate.opsForStream().acknowledge(
                 properties.stream(), properties.consumerGroup(), ids);
         return acknowledged == null ? 0L : acknowledged;
+    }
+
+    private void requireEnabled() {
+        if (!Boolean.TRUE.equals(properties.enabled())) {
+            throw new IllegalStateException("delivery gateway integration is disabled");
+        }
     }
 
     private void requirePositiveCount(int count) {

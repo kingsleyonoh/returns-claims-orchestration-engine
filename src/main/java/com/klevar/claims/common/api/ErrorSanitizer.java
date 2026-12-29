@@ -1,0 +1,56 @@
+package com.klevar.claims.common.api;
+
+import java.util.regex.Pattern;
+
+public final class ErrorSanitizer {
+
+    private static final int DEFAULT_MAX_LENGTH = 500;
+
+    private static final Pattern API_KEY_TOKEN = Pattern.compile("\\brce_[A-Za-z0-9_-]{8,}\\b");
+    private static final Pattern BEARER_TOKEN = Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+");
+    private static final Pattern KEY_VALUE_SECRET = Pattern.compile(
+            "(?i)\\b(api[_-]?key|x-api-key|secret|password|passwd|pepper|token|authorization)\\b\\s*([:=])\\s*([^\\s,;\"'}]+)");
+    private static final Pattern URL_CREDENTIALS = Pattern.compile("([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\\s@]+)@");
+    private static final Pattern JDBC_URL = Pattern.compile("jdbc:[a-zA-Z0-9+.-]+://[^\\s\"']+");
+    private static final Pattern WINDOWS_PATH = Pattern.compile("[A-Za-z]:\\\\[^\\s\"']+");
+    private static final Pattern UNIX_INTERNAL_PATH = Pattern.compile(
+            "(?<![A-Za-z0-9_])/(?:app|var|tmp|home|etc|usr|opt|Users)/[^\\s\"']+");
+    private static final Pattern CONTROL_WHITESPACE = Pattern.compile("[\\r\\n\\t]+");
+
+    private ErrorSanitizer() {
+    }
+
+    public static String sanitize(String message, String fallback) {
+        return sanitize(message, fallback, DEFAULT_MAX_LENGTH);
+    }
+
+    public static String sanitize(String message, String fallback, int maxLength) {
+        if (message == null || message.isBlank()) {
+            return fallback;
+        }
+        String sanitized = CONTROL_WHITESPACE.matcher(message).replaceAll(" ").strip();
+        sanitized = API_KEY_TOKEN.matcher(sanitized).replaceAll("[REDACTED]");
+        sanitized = BEARER_TOKEN.matcher(sanitized).replaceAll("Bearer [REDACTED]");
+        sanitized = KEY_VALUE_SECRET.matcher(sanitized).replaceAll("$1$2[REDACTED]");
+        sanitized = URL_CREDENTIALS.matcher(sanitized).replaceAll("$1[REDACTED]@");
+        sanitized = JDBC_URL.matcher(sanitized).replaceAll("jdbc:[REDACTED]");
+        sanitized = WINDOWS_PATH.matcher(sanitized).replaceAll("[PATH]");
+        sanitized = UNIX_INTERNAL_PATH.matcher(sanitized).replaceAll("[PATH]");
+        if (sanitized.isBlank()) {
+            return fallback;
+        }
+        int effectiveMax = Math.max(1, maxLength);
+        return sanitized.length() > effectiveMax ? sanitized.substring(0, effectiveMax) : sanitized;
+    }
+
+    public static String safeExceptionMessage(Throwable ex, String fallback) {
+        if (ex == null) {
+            return fallback;
+        }
+        String message = ex.getMessage();
+        if (message == null || message.isBlank()) {
+            return fallback != null && !fallback.isBlank() ? fallback : ex.getClass().getSimpleName();
+        }
+        return sanitize(message, fallback);
+    }
+}

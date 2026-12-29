@@ -128,9 +128,12 @@ public class EvidenceService {
                 .orElseThrow(() -> new TenantResourceNotFoundException("Claim was not found for tenant"));
     }
 
+    static final int DEFAULT_LIST_LIMIT = 500;
+
     private List<EvidenceItem> items(TenantContext tenantContext, UUID claimId) {
-        return jdbcTemplate.query(baseSql() + " where tenant_id = ? and case_id = ? order by created_at asc",
-                (rs, rowNum) -> map(rs), tenantContext.tenantId(), claimId);
+        return jdbcTemplate.query(
+                baseSql() + " where tenant_id = ? and case_id = ? order by created_at asc limit ?",
+                (rs, rowNum) -> map(rs), tenantContext.tenantId(), claimId, DEFAULT_LIST_LIMIT);
     }
 
     private List<String> requiredEvidenceTypes(ClaimEvidenceContext claim) {

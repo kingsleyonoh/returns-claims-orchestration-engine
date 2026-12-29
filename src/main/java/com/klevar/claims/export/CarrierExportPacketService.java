@@ -21,6 +21,8 @@ import com.klevar.claims.common.tenant.TenantContext;
 @Service
 public class CarrierExportPacketService {
 
+    static final int MAX_PACKET_ITEMS = 500;
+
     private final JdbcTemplate jdbcTemplate;
     private final CarrierExportCsvBuilder csvBuilder;
     private final StoragePathResolver storagePathResolver;
@@ -55,6 +57,23 @@ public class CarrierExportPacketService {
                 : objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(snapshot);
         Files.writeString(path, content);
         return path;
+    }
+
+    public Path resolveContainedExportPath(UUID tenantId, String filePath) {
+        if (tenantId == null || filePath == null || filePath.isBlank()) {
+            throw new IllegalArgumentException("Export packet is not available for download");
+        }
+        Path tenantExportsRoot = storagePathResolver.storageRoot()
+                .resolve("tenants")
+                .resolve(tenantId.toString())
+                .resolve(StorageCategory.EXPORTS.pathSegment())
+                .toAbsolutePath()
+                .normalize();
+        Path candidate = Path.of(filePath).toAbsolutePath().normalize();
+        if (!candidate.startsWith(tenantExportsRoot)) {
+            throw new IllegalArgumentException("Export packet path is outside tenant storage root");
+        }
+        return candidate;
     }
 
     public String carrierFor(TenantContext tenantContext, ClaimCase claim) {
@@ -129,13 +148,14 @@ public class CarrierExportPacketService {
                 from shipment_events
                 where tenant_id=? and shipment_id=?
                 order by occurred_at asc, created_at asc
+                limit ?
                 """, rs -> {
             ObjectNode node = array.addObject();
             node.put("sourceEventId", rs.getString("source_event_id"));
             node.put("status", rs.getString("status"));
             node.put("occurredAt", rs.getTimestamp("occurred_at").toInstant().toString());
             node.set("payload", readJson(rs.getString("payload")));
-        }, tenantContext.tenantId(), shipmentId);
+        }, tenantContext.tenantId(), shipmentId, MAX_PACKET_ITEMS);
         return array;
     }
 
@@ -146,6 +166,7 @@ public class CarrierExportPacketService {
                 from evidence_items
                 where tenant_id=? and case_id=?
                 order by created_at asc
+                limit ?
                 """, rs -> {
             ObjectNode node = array.addObject();
             node.put("evidenceType", rs.getString("evidence_type"));
@@ -155,7 +176,7 @@ public class CarrierExportPacketService {
             Timestamp capturedAt = rs.getTimestamp("captured_at");
             node.put("capturedAt", capturedAt == null ? null : capturedAt.toInstant().toString());
             node.set("payload", readJson(rs.getString("payload")));
-        }, tenantContext.tenantId(), claimId);
+        }, tenantContext.tenantId(), claimId, MAX_PACKET_ITEMS);
         return array;
     }
 

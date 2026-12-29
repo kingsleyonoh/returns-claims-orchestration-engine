@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.klevar.claims.common.api.ErrorSanitizer;
 import com.klevar.claims.common.lock.DatabaseLockManager;
 import com.klevar.claims.common.tenant.TenantContext;
 import com.klevar.claims.observability.ObservabilityMetrics;
@@ -72,6 +73,6 @@ public class CarrierExportGeneratorJob {
     }
 
     private static String safeMessage(Exception ex) {
-        return ex.getMessage() == null || ex.getMessage().isBlank() ? ex.getClass().getSimpleName() : ex.getMessage();
+        return ErrorSanitizer.safeExceptionMessage(ex, ex.getClass().getSimpleName());
     }
 }
