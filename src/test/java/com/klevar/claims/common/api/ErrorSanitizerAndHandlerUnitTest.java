@@ -1,12 +1,14 @@
 package com.klevar.claims.common.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -94,6 +96,94 @@ class ErrorSanitizerAndHandlerUnitTest {
                 .doesNotContain("\n")
                 .doesNotContain("\t")
                 .contains("bad input [31mred end more");
+    }
+
+    @Test
+    void urlCredentialsDoNotOverRedactAcrossJsonQuotesCommasOrQueryAndFragments() throws Exception {
+        ObjectMapper objectMapper = new ObjectMapper();
+
+        String jsonUrlAndEmail = ErrorSanitizer.sanitize(
+                "{\"url\":\"https://h1\",\"email\":\"alice@example.com\"}", "fallback");
+        assertThat(jsonUrlAndEmail).isEqualTo("{\"url\":\"https://h1\",\"email\":\"alice@example.com\"}");
+        JsonNode parsedPlain = objectMapper.readTree(jsonUrlAndEmail);
+        assertThat(parsedPlain.get("url").asText()).isEqualTo("https://h1");
+        assertThat(parsedPlain.get("email").asText()).isEqualTo("alice@example.com");
+
+        String jsonCredsAndEmail = ErrorSanitizer.sanitize(
+                "{\"url\":\"https://user:p@ss@host\",\"email\":\"alice@example.com\"}", "fallback");
+        assertThat(jsonCredsAndEmail)
+                .isEqualTo("{\"url\":\"https://[REDACTED]@host\",\"email\":\"alice@example.com\"}")
+                .doesNotContain("user:p@ss");
+        JsonNode parsedCreds = objectMapper.readTree(jsonCredsAndEmail);
+        assertThat(parsedCreds.get("url").asText()).isEqualTo("https://[REDACTED]@host");
+        assertThat(parsedCreds.get("email").asText()).isEqualTo("alice@example.com");
+
+        String pathlessUrlAndEmail = ErrorSanitizer.sanitize(
+                "https://h1, alice@example.com; https://h2 email=bob@example.com", "fallback");
+        assertThat(pathlessUrlAndEmail).isEqualTo("https://h1, alice@example.com; https://h2 email=bob@example.com");
+
+        String queryEmailWithCreds = ErrorSanitizer.sanitize(
+                "https://a:b@h1?email=alice@example.com", "fallback");
+        assertThat(queryEmailWithCreds)
+                .isEqualTo("https://[REDACTED]@h1?email=alice@example.com")
+                .doesNotContain("a:b");
+
+        String queryAndFragmentEmailWithoutCreds = ErrorSanitizer.sanitize(
+                "https://h1?email=alice@example.com https://h2#bob@example.com", "fallback");
+        assertThat(queryAndFragmentEmailWithoutCreds)
+                .isEqualTo("https://h1?email=alice@example.com https://h2#bob@example.com");
+    }
+
+    @Test
+    void sanitizesBasicAuthQuotedSpacesMismatchedQuotesUnclosedAndNumericSecretsLinearly() throws Exception {
+        ObjectMapper objectMapper = new ObjectMapper();
+
+        String basicHeader = ErrorSanitizer.sanitize("Authorization: Basic dXNlcjpwYXNz", "fallback");
+        assertThat(basicHeader).doesNotContain("dXNlcjpwYXNz").contains("[REDACTED]");
+
+        String standaloneBasic = ErrorSanitizer.sanitize("Rejected basic dXNlcjpwYXNz upstream", "fallback");
+        assertThat(standaloneBasic).isEqualTo("Rejected Basic [REDACTED] upstream").doesNotContain("dXNlcjpwYXNz");
+
+        String jsonBasic = ErrorSanitizer.sanitize("{\"authorization\": \"Basic dXNlcjpwYXNz\"}", "fallback");
+        assertThat(jsonBasic).isEqualTo("{\"authorization\":\"[REDACTED]\"}").doesNotContain("dXNlcjpwYXNz");
+        assertThat(objectMapper.readTree(jsonBasic).get("authorization").asText()).isEqualTo("[REDACTED]");
+
+        String quotedSpaces = ErrorSanitizer.sanitize(
+                "{\"password\": \"secret with spaces\", \"next\": \"ok\"}", "fallback");
+        assertThat(quotedSpaces)
+                .isEqualTo("{\"password\":\"[REDACTED]\", \"next\": \"ok\"}")
+                .doesNotContain("secret")
+                .doesNotContain("spaces");
+        JsonNode parsedSpaces = objectMapper.readTree(quotedSpaces);
+        assertThat(parsedSpaces.get("password").asText()).isEqualTo("[REDACTED]");
+        assertThat(parsedSpaces.get("next").asText()).isEqualTo("ok");
+
+        String mismatchedQuote = ErrorSanitizer.sanitize("{\"password\":\"a'b\"}", "fallback");
+        assertThat(mismatchedQuote).isEqualTo("{\"password\":\"[REDACTED]\"}").doesNotContain("a'b");
+        assertThat(objectMapper.readTree(mismatchedQuote).get("password").asText()).isEqualTo("[REDACTED]");
+
+        String escapedQuote = ErrorSanitizer.sanitize("{\"password\":\"a\\\"b with spaces\"}", "fallback");
+        assertThat(escapedQuote).isEqualTo("{\"password\":\"[REDACTED]\"}").doesNotContain("spaces");
+        assertThat(objectMapper.readTree(escapedQuote).get("password").asText()).isEqualTo("[REDACTED]");
+
+        String numericJson = ErrorSanitizer.sanitize("{\"password\": 987654}", "fallback");
+        assertThat(numericJson).isEqualTo("{\"password\":[REDACTED]}").doesNotContain("987654");
+
+        String unclosedJson = ErrorSanitizer.sanitize("{\"api_key\":\"unclosed", "fallback");
+        assertThat(unclosedJson).isEqualTo("{\"api_key\":\"[REDACTED]").doesNotContain("unclosed");
+
+        // Backslash-flood ReDoS smoke check (unclosed double-quoted string with 20k backslashes)
+        String backslashFlood = "{\"api_key\":\"" + "\\".repeat(20_000);
+        String sanitizedFlood = assertTimeoutPreemptively(
+                Duration.ofSeconds(2),
+                () -> ErrorSanitizer.sanitize(backslashFlood, "fallback"));
+        assertThat(sanitizedFlood).isEqualTo("{\"api_key\":\"[REDACTED]").doesNotContain("\\\\");
+
+        String oddBackslashTerminated = "{\"api_key\":\"" + "\\".repeat(19_999) + "\"";
+        String sanitizedOdd = assertTimeoutPreemptively(
+                Duration.ofSeconds(2),
+                () -> ErrorSanitizer.sanitize(oddBackslashTerminated, "fallback"));
+        assertThat(sanitizedOdd).doesNotContain("\\\\").contains("[REDACTED]");
     }
 
     @Test

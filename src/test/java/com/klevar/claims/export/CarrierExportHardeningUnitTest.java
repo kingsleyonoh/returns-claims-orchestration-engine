@@ -116,6 +116,40 @@ class CarrierExportHardeningUnitTest {
                 tenantA, validPath.toString(), p -> false, p -> p.equals(validPath) ? realOutside : p))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("outside tenant storage root");
+
+        // Cross-tenant symlinked ancestor (<storageRoot>/tenants/<tenantA> -> <storageRoot>/tenants/<tenantB>)
+        Path tenantsDir = resolver.storageRoot().resolve("tenants");
+        Path tenantADir = tenantsDir.resolve(tenantA.toString());
+        Path tenantAExportsRoot = tenantADir.resolve(StorageCategory.EXPORTS.pathSegment());
+        Path realTenantBExportsRoot = tenantBPath.getParent().toRealPath();
+        Path realTenantBFile = tenantBPath.toRealPath();
+
+        assertThatThrownBy(() -> packetService.resolveContainedExportPath(
+                tenantA, validPath.toString(), p -> p.equals(tenantsDir), p -> p))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("outside tenant storage root");
+
+        assertThatThrownBy(() -> packetService.resolveContainedExportPath(
+                tenantA, validPath.toString(), p -> p.equals(tenantADir), p -> p))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("outside tenant storage root");
+
+        assertThatThrownBy(() -> packetService.resolveContainedExportPath(
+                tenantA, validPath.toString(), p -> false, p -> {
+                    if (p.equals(tenantAExportsRoot)) {
+                        return realTenantBExportsRoot;
+                    }
+                    if (p.equals(validPath)) {
+                        return realTenantBFile;
+                    }
+                    try {
+                        return p.toRealPath();
+                    } catch (IOException ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                }))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("outside tenant storage root");
     }
 
     @Test

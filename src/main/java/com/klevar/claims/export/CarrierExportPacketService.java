@@ -73,29 +73,34 @@ public class CarrierExportPacketService {
         if (tenantId == null || filePath == null || filePath.isBlank()) {
             throw new IllegalArgumentException("Export packet is not available for download");
         }
-        Path tenantExportsRoot = storagePathResolver.storageRoot()
+        Path storageRoot = storagePathResolver.storageRoot().toAbsolutePath().normalize();
+        Path tenantExportsRoot = storageRoot
                 .resolve("tenants")
                 .resolve(tenantId.toString())
                 .resolve(StorageCategory.EXPORTS.pathSegment())
-                .toAbsolutePath()
                 .normalize();
         Path candidate = Path.of(filePath).toAbsolutePath().normalize();
         if (!candidate.startsWith(tenantExportsRoot) || candidate.equals(tenantExportsRoot)) {
             throw new IllegalArgumentException("Export packet path is outside tenant storage root");
         }
-        if (symlinkCheck.test(tenantExportsRoot) || symlinkCheck.test(candidate)) {
+        if (symlinkCheck.test(storageRoot)) {
             throw new IllegalArgumentException("Export packet path is outside tenant storage root");
         }
-        Path current = tenantExportsRoot;
-        for (Path part : tenantExportsRoot.relativize(candidate)) {
+        Path current = storageRoot;
+        for (Path part : storageRoot.relativize(candidate)) {
             current = current.resolve(part);
             if (symlinkCheck.test(current)) {
                 throw new IllegalArgumentException("Export packet path is outside tenant storage root");
             }
         }
-        Path realStorageRoot = realPathResolver.apply(storagePathResolver.storageRoot());
+        Path realStorageRoot = realPathResolver.apply(storageRoot);
+        Path expectedRealRoot = realStorageRoot
+                .resolve("tenants")
+                .resolve(tenantId.toString())
+                .resolve(StorageCategory.EXPORTS.pathSegment())
+                .normalize();
         Path realRoot = realPathResolver.apply(tenantExportsRoot);
-        if (!realRoot.startsWith(realStorageRoot)) {
+        if (!realRoot.equals(expectedRealRoot)) {
             throw new IllegalArgumentException("Export packet path is outside tenant storage root");
         }
         Path realCandidate = realPathResolver.apply(candidate);
